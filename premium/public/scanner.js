@@ -1,4 +1,4 @@
-import {compare,verifyScan} from './matcher.js?v=8';
+import {compare,verifyScan} from './matcher.js?v=9';
 import {compositeGray,lineContrast} from './capture-quality.js?v=8';
 // Adapted from the original PalmPay prototype. All biometric processing stays local.
 const $=id=>document.getElementById(id);
