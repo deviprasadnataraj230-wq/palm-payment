@@ -3,32 +3,77 @@ const video=$("video"), overlay=$("overlay"), ctx=overlay.getContext("2d");
 const frame=document.createElement("canvas"), fctx=frame.getContext("2d",{willReadFrequently:true});
 const patch=document.createElement("canvas");patch.width=patch.height=48;
 const pc=patch.getContext("2d",{willReadFrequently:true});
+let accountKey=null,accountRecord=null,accountId=null,authBusy=false,authMessage="",historyRecords=[],enrolledEngine=null;
 let username=null,separated=false,absentSince=null,verifiedUntil=0,quality="Waiting for hand",handCount=0;
 let stream=null,detector=null,ort=null,session=null,run=0,starting=false,busy=false,latest=null,enrolled=null,verified=false,balance=100000,tx=0,last=0,task=null;
 const edges=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[17,0]];
 const msg=t=>$("message").textContent=t;
 const money=n=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR"}).format(n/100);
+const enc=new TextEncoder(), dec=new TextDecoder();
+const storeKey=name=>"palmpay-demo-v5:"+name.toLowerCase();
+const b64=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const un64=str=>Uint8Array.from(atob(str),c=>c.charCodeAt(0));
+const randomBytes=n=>crypto.getRandomValues(new Uint8Array(n));
+async function derive(password,salt){
+ const material=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveKey"]);
+ return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:600000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function saveAccount(){
+ if(!accountKey||!username||!accountRecord)throw Error("Login required");
+ const iv=randomBytes(12);
+ const state={id:accountId,username,enrolled,enrolledEngine,balance,tx,historyRecords};
+ const sealed=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:enc.encode(storeKey(username))},accountKey,enc.encode(JSON.stringify(state)));
+ const rec={v:1,salt:accountRecord.salt,iv:b64(iv),data:b64(sealed)};
+ localStorage.setItem(storeKey(username),JSON.stringify(rec));accountRecord=rec;
+}
+function drawHistory(){const items=historyRecords.map(t=>{const li=document.createElement("li");li.textContent=t;return li;});if(!items.length){const li=document.createElement("li");li.textContent="No transactions.";items.push(li);}$("history").replaceChildren(...items);}
 function refresh(){
-if(verified && performance.now()>=verifiedUntil){verified=false;verifiedUntil=0;requireSeparateScan();$("receipt").textContent="Verification expired. Remove your palm and scan again.";}
-const ready=!!username&&!!stream&&!task;
-$("start").disabled=!username||!!stream||starting;$("stop").disabled=!stream&&!starting;
+if(verified&&performance.now()>=verifiedUntil){requireSeparateScan();$("receipt").textContent="Verification expired. Scan again.";}
+const ready=!!username&&!!stream&&!task&&!authBusy;
+$("start").disabled=!username||!!stream||starting||authBusy;$("stop").disabled=(!stream&&!starting)||authBusy;
 $("enroll").disabled=!ready||!!enrolled;$("verify").disabled=!ready||!enrolled||!separated||verified;
-$("pay").disabled=!username||!enrolled||!verified||!stream||!!task;
-$("engine").disabled=!!stream||starting;$("weights").disabled=!!stream||starting;
-$("username").disabled=!!username;$("register").disabled=!!username;
-$("accountStatus").textContent=username?"Registered: "+username+" (this tab only)":$("username").value.trim()&&!/^[A-Za-z0-9_-]{3,24}$/.test($("username").value.trim())?"Use 3–24 letters, numbers, underscores or hyphens.":"Enter a demo username and click Register.";
-$("enrollmentStatus").textContent=enrolled?"Sample enrolled for "+username+".":"No sample enrolled.";
-$("verificationStatus").textContent=verified?"Experimental match accepted for "+username+". Payment unlocked.":!enrolled?"Enroll first.":!separated?"Remove your palm from the camera, then show it again.":"Ready for a separate verification scan.";
+$("pay").disabled=!username||!enrolled||!verified||!stream||!!task||authBusy;
+$("engine").disabled=!!stream||starting||!!enrolled||authBusy;$("weights").disabled=!!stream||starting||authBusy;
+$("username").disabled=!!username||authBusy;$("password").disabled=!!username||authBusy;$("register").disabled=!!username||authBusy;$("login").disabled=!!username||authBusy;
+$("authForm").hidden=!!username;$("accountActions").style.display=username?"flex":"none";$("accountActions").hidden=!username;
+$("logout").disabled=authBusy;$("resetAccount").disabled=authBusy;$("clear").disabled=!username||authBusy;
+$("accountStatus").textContent=username?"Logged in: "+username+" • User ID: "+accountId:authMessage||"Register or log in to your local demo account.";
+$("enrollmentStatus").textContent=enrolled?"Saved palm sample for "+username+".":"No sample enrolled.";
+$("verificationStatus").textContent=verified?"Experimental match accepted. Payment unlocked.":!enrolled?"Enroll first.":!separated?"Remove your hand briefly, then show it again.":"Ready for a fresh verification scan.";
 $("balance").textContent=money(balance);}
-$("register").onclick=()=>{if(username)return;const name=$("username").value.trim();if(!/^[A-Za-z0-9_-]{3,24}$/.test(name)){$("accountStatus").textContent="Use 3–24 letters, numbers, underscores or hyphens.";return;}username=name;msg("Username registered. Start the camera and enroll your palm.");refresh();};
-$("resetAccount").onclick=()=>{stop();username=null;$("username").value="";balance=100000;tx=0;const li=document.createElement("li");li.textContent="No transactions."; $("history").replaceChildren(li);$("receipt").textContent="Register and verify a palm first.";msg("Registration reset.");refresh();};
+async function authenticate(create){
+ if(authBusy||username)return;
+ const name=$("username").value.trim(),password=$("password").value;
+ if(!/^[A-Za-z0-9_-]{3,24}$/.test(name)||password.length<8){authMessage="Use a 3–24 character username and a new demo password of at least 8 characters.";refresh();return;}
+ authBusy=true;authMessage=create?"Creating encrypted local account…":"Checking local account…";refresh();
+ try{
+ const existing=localStorage.getItem(storeKey(name));
+ if(create){
+ if(existing)throw Error("Username already exists here. Log in instead.");
+ const salt=randomBytes(16);accountKey=await derive(password,salt);accountRecord={salt:b64(salt)};username=name;accountId="PP-"+Array.from(randomBytes(5),v=>v.toString(16).padStart(2,"0")).join("").toUpperCase();enrolled=null;enrolledEngine=null;balance=100000;tx=0;historyRecords=[];await saveAccount();
+ }else{
+ if(!existing)throw Error("No account found in this browser. Register first.");
+ const record=JSON.parse(existing);const key=await derive(password,un64(record.salt));
+ let state;try{state=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:un64(record.iv),additionalData:enc.encode(storeKey(name))},key,un64(record.data))));}catch(e){throw Error("Incorrect password or unreadable local account.");}
+ accountKey=key;accountRecord=record;username=state.username;accountId=state.id;enrolled=state.enrolled;enrolledEngine=state.enrolledEngine;balance=state.balance;tx=state.tx;historyRecords=state.historyRecords||[];
+ if(enrolledEngine){$("engine").value=enrolledEngine;$("modelBox").hidden=enrolledEngine!=="yolo";}
+ }
+ requireSeparateScan();separated=!!enrolled;drawHistory();$("password").value="";msg(enrolled?"Welcome back. Start camera and verify your saved palm before payment.":"Account ready. Start camera and enroll your palm once.");
+ }catch(e){username=null;accountKey=null;accountRecord=null;accountId=null;enrolled=null;enrolledEngine=null;authMessage=e.message;}
+ finally{authBusy=false;refresh();}
+}
+$("register").onclick=()=>authenticate(true);$("login").onclick=()=>authenticate(false);
+$("password").addEventListener("keydown",e=>{if(e.key==="Enter")authenticate(false);});
+function logout(){stop();username=null;accountKey=null;accountRecord=null;accountId=null;enrolled=null;enrolledEngine=null;historyRecords=[];balance=100000;tx=0;authMessage="Signed out. Log in again to use your saved sample.";$("password").value="";drawHistory();msg("Sign in to continue.");refresh();}
+$("logout").onclick=()=>{if(!authBusy)logout();};
+$("resetAccount").onclick=()=>{if(!username||authBusy)return;if(!confirm("Delete this local demo account, saved palm template and demo transactions?"))return;try{localStorage.removeItem(storeKey(username));logout();authMessage="Local account deleted.";refresh();}catch(e){msg("Could not delete local account: "+e.message);}};
 function requireSeparateScan(){separated=false;absentSince=null;verified=false;verifiedUntil=0;}
-function clearSample(){enrolled=null;requireSeparateScan();task=null;latest=null;pc.clearRect(0,0,48,48);msg("Sample cleared. Enroll again.");$("receipt").textContent="Verification required.";refresh();}
-$("engine").onchange=()=>{$("modelBox").hidden=$("engine").value!=="yolo";clearSample();};
+async function clearSample(){if(!username||authBusy||!confirm("Delete the saved palm sample for this account?"))return;const old=enrolled,oldEngine=enrolledEngine;authBusy=true;enrolled=null;enrolledEngine=null;requireSeparateScan();task=null;latest=null;refresh();try{await saveAccount();msg("Saved sample deleted. Enroll again.");}catch(e){enrolled=old;enrolledEngine=oldEngine;msg("Could not save deletion: "+e.message);}finally{authBusy=false;refresh();}}
+$("engine").onchange=()=>{$("modelBox").hidden=$("engine").value!=="yolo";requireSeparateScan();};
 $("clear").onclick=clearSample;
-function stop(){run++;starting=false;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);clearSample();fctx.clearRect(0,0,frame.width,frame.height);$("tracking").textContent="Camera off. Enrollment cleared.";}
-$("stop").onclick=stop;window.addEventListener("pagehide",stop);
-document.addEventListener("visibilitychange",()=>{if(document.hidden){verified=false;verifiedUntil=0;task=null;latest=null;refresh();}});
+function stop(){run++;starting=false;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,48,48);fctx.clearRect(0,0,frame.width,frame.height);latest=null;task=null;requireSeparateScan();separated=!!enrolled;$("tracking").textContent="Camera off. Saved enrollment retained.";refresh();}
+$("stop").onclick=()=>{if(!authBusy)stop();};window.addEventListener("pagehide",stop);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
 async function loadEngine(){
 if($("engine").value==="mp"){
  if(!detector){const base="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
@@ -79,12 +124,15 @@ const data=pc.getImageData(0,0,48,48).data,g=[];let mean=0;for(let i=0;i<data.le
 const hist=[];for(let by=0;by<4;by++)for(let bx=0;bx<4;bx++){const bins=Array(8).fill(0);for(let j=by*12+1;j<by*12+11;j++)for(let i=bx*12+1;i<bx*12+11;i++){const n=j*48+i,dx=g[n+1]-g[n-1],dy=g[n+48]-g[n-48],m=Math.hypot(dx,dy),bin=Math.floor((Math.atan2(dy,dx)+Math.PI)/(2*Math.PI)*8)%8;bins[bin]+=m;}const norm=Math.hypot(...bins)||1;hist.push(...bins.map(v=>v/norm));}
 const texture=hist.map(v=>v/(Math.hypot(...hist)||1));const geometry=p.flatMap(q=>{const d=sub(q,wrist);return [dot(d,x)/s,dot(d,y)/s];});const orientation=Math.sign(axis[0]*sub(p[5],p[17])[1]-axis[1]*sub(p[5],p[17])[0]);quality="Ready";return {texture,geometry,orientation,time:performance.now()};}
 function compare(a,b){const tex=a.texture.reduce((s,v,i)=>s+v*b.texture[i],0);const geo=Math.sqrt(a.geometry.reduce((s,v,i)=>s+(v-b.geometry[i])**2,0)/a.geometry.length);return {tex,geo,ok:a.orientation===b.orientation&&tex>=.84&&geo<=.105};}
-function collect(){if(!task)return;const now=performance.now();if(!latest){msg("Captured "+task.samples.length+"/5 usable frames. "+$("tracking").textContent);return;}if(now-task.last<350||latest.time<=task.last)return;task.last=now;task.samples.push(latest);msg((task.type==="enroll"?"Enrolling":"Verifying")+"… "+task.samples.length+"/5 usable frames");
+async function collect(){if(!task)return;const now=performance.now();if(!latest){msg("Captured "+task.samples.length+"/5 usable frames. "+$("tracking").textContent);return;}if(now-task.last<350||latest.time<=task.last)return;task.last=now;task.samples.push(latest);msg((task.type==="enroll"?"Enrolling":"Verifying")+"… "+task.samples.length+"/5 usable frames");
 if(task.samples.length<5)return;const t=task;task=null;
-if(t.type==="enroll"){const consistent=t.samples.every(a=>t.samples.filter(b=>compare(a,b).ok).length>=3);if(!consistent){msg("Enrollment frames were inconsistent. Keep the same hand still and retry enrollment.");refresh();return;}enrolled=t.samples;requireSeparateScan();msg("Palm enrolled for "+username+". Remove your hand from view, then scan again.");}
+if(t.type==="enroll"){const consistent=t.samples.every(a=>t.samples.filter(b=>compare(a,b).ok).length>=3);if(!consistent){msg("Enrollment frames were inconsistent. Keep the same hand still and retry enrollment.");refresh();return;}enrolled=t.samples;enrolledEngine=$("engine").value;requireSeparateScan();authBusy=true;refresh();try{await saveAccount();msg("Palm sample saved for "+username+". Remove your hand, then verify.");}catch(e){enrolled=null;enrolledEngine=null;msg("Could not save sample: "+e.message);}finally{authBusy=false;}}
 else{const comparisons=t.samples.map(a=>enrolled.map(b=>compare(a,b)));const passes=comparisons.filter(row=>row.filter(x=>x.ok).length>=3).length;verified=passes>=4;if(verified){verifiedUntil=performance.now()+30000;msg("Experimental match accepted for "+username+" ("+passes+"/5 frames matched). One demo payment unlocked for 30 seconds.");}else{requireSeparateScan();msg("Match rejected ("+passes+"/5 frames matched). Payment remains locked. Remove your hand, then retry in similar lighting.");}$("receipt").textContent=verified?"One simulated payment unlocked.":"Verification required.";}refresh();}
 function begin(type){if(!username||!stream||task||(type==="enroll"&&enrolled)||(type==="verify"&&(!enrolled||!separated||verified)))return;verified=false;verifiedUntil=0;task={type,samples:[],last:0,start:performance.now()};msg("Waiting for five clear live palm frames. Hold one open palm in good light.");refresh();}
 $("enroll").onclick=()=>begin("enroll");$("verify").onclick=()=>begin("verify");
-async function loop(t,id){if(id!==run||!stream)return;if(!busy&&t-last>140&&video.readyState>=2){last=t;busy=true;try{const w=video.videoWidth,h=video.videoHeight;quality="Waiting for reliable hand landmarks";const pts=await landmarks(w,h,t);if(id!==run)return;draw(pts,w,h);latest=pts?descriptor(pts,w,h):null;if(enrolled&&!separated&&!task){if(handCount===0){if(absentSince===null)absentSince=performance.now();if(performance.now()-absentSince>=750){separated=true;msg("Separate scan ready. Show the enrolled palm and click Verify.");}}else absentSince=null;}$("tracking").textContent=latest?"21/21 landmarks • palm quality ready":pts?"21/21 landmarks • "+quality:handCount>1?"Only one hand should be visible":handCount===1?quality:"No hand detected — show one open palm.";if(task&&performance.now()-task.start>35000){const count=task.samples.length;if(task.type==="verify")requireSeparateScan();task=null;msg("Scan timed out ("+count+"/5 usable frames). Check the camera quality message, then retry.");}collect();refresh();}catch(e){if(id===run){stop();msg("Tracking error: "+e.message);}}finally{busy=false;}}
+async function loop(t,id){if(id!==run||!stream)return;if(!busy&&t-last>140&&video.readyState>=2){last=t;busy=true;try{const w=video.videoWidth,h=video.videoHeight;quality="Waiting for reliable hand landmarks";const pts=await landmarks(w,h,t);if(id!==run)return;draw(pts,w,h);latest=pts?descriptor(pts,w,h):null;if(enrolled&&!separated&&!task){if(handCount===0){if(absentSince===null)absentSince=performance.now();if(performance.now()-absentSince>=750){separated=true;msg("Separate scan ready. Show the enrolled palm and click Verify.");}}else absentSince=null;}$("tracking").textContent=latest?"21/21 landmarks • palm quality ready":pts?"21/21 landmarks • "+quality:handCount>1?"Only one hand should be visible":handCount===1?quality:"No hand detected — show one open palm.";if(task&&performance.now()-task.start>35000){const count=task.samples.length;if(task.type==="verify")requireSeparateScan();task=null;msg("Scan timed out ("+count+"/5 usable frames). Check the camera quality message, then retry.");}await collect();refresh();}catch(e){if(id===run){stop();msg("Tracking error: "+e.message);}}finally{busy=false;}}
 if(id===run&&stream)requestAnimationFrame(v=>loop(v,id));}
-$("pay").onclick=()=>{if(!username||!enrolled||!stream||task||!verified||performance.now()>=verifiedUntil){refresh();return;}const a=Number($("amount").value),n=Math.round(a*100);if(!Number.isFinite(a)||n<100||n>balance||Math.abs(a*100-n)>1e-5){$("receipt").textContent="Enter a valid amount within your virtual balance.";return;}balance-=n;requireSeparateScan();tx++;if(tx===1)$("history").replaceChildren();const li=document.createElement("li");li.textContent="DEMO-"+tx+" • "+username+" • "+money(n)+" • Simulated success";$("history").prepend(li);$("receipt").textContent="Simulated payment successful. Remove your hand and verify again for the next payment.";refresh();};setInterval(refresh,500);refresh();
+$("pay").onclick=async()=>{if(authBusy||!username||!enrolled||!stream||task||!verified||performance.now()>=verifiedUntil){refresh();return;}const a=Number($("amount").value),n=Math.round(a*100);if(!Number.isFinite(a)||n<100||n>balance||Math.abs(a*100-n)>1e-5){$("receipt").textContent="Enter a valid amount within your virtual balance.";return;}
+authBusy=true;const prevBalance=balance,prevTx=tx;balance-=n;requireSeparateScan();tx++;historyRecords.unshift("DEMO-"+tx+" • "+username+" • "+money(n)+" • Simulated success");refresh();
+try{await saveAccount();drawHistory();$("receipt").textContent="Simulated payment successful. Verify again for another payment.";}catch(e){balance=prevBalance;tx=prevTx;historyRecords.shift();$("receipt").textContent="Could not save payment. No virtual credits deducted. Verify again.";}finally{authBusy=false;refresh();}};
+setInterval(refresh,500);refresh();
