@@ -20,3 +20,5 @@ Unit tests cover credential validation, salted password hashes, and session toke
 
 ## Design
 Original PalmPay brand; inspired by the editorial hierarchy and engineering narrative of HFL Tech and HFL Astra, no affiliation. Responsive glass surfaces, gradients and CSS perspective illustration, no heavyweight 3D dependency. Vanilla ES modules chosen for this low-resource prototype instead of Next.js/Three.js. Production build and full accessibility/security review remain outstanding.
+
+For an opt-in live database/API smoke test, set DATABASE_URL to an isolated test database and run `npm run test:integration`. It creates and deletes a disposable synthetic account; if cleanup fails, remove only the generated test account. The preview Blueprint uses the existing private free database and does not include database credentials in Git.
