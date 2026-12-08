@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS pp_sessions (
 CREATE INDEX IF NOT EXISTS pp_sessions_exp ON pp_sessions(expires_at);
 CREATE TABLE IF NOT EXISTS pp_verifications (
  id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES pp_users(id) ON DELETE CASCADE,
- session_hash char(64) NOT NULL REFERENCES pp_sessions(token_hash) ON DELETE CASCADE,
+ session_hash char(64) NOT NULL,
  accepted boolean NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
  expires_at timestamptz NOT NULL, used_at timestamptz
 );
