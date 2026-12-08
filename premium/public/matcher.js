@@ -55,6 +55,26 @@ function robustAlign(a,b){
  }
  return best;
 }
+function regionalAlignment(a,b){
+ const sa=smooth(a),sb=smooth(b);
+ const regions=[[12,12,40,40],[40,12,68,40],[12,40,40,68],[40,40,68,68]];
+ let best={score:-Infinity,global:-1,weakest:-1,median:-1,fine:-1};
+ for(let dy=-6;dy<=6;dy+=2)for(let dx=-6;dx<=6;dx+=2){
+  const scores=regions.map(([x,y,x1,y1])=>{
+   let candidate={score:-Infinity,coarse:-1,fine:-1};
+   for(let sy=-2;sy<=2;sy++)for(let sx=-2;sx<=2;sx++){
+    const tr={dx:dx+sx,dy:dy+sy,c:1,s:0};
+    const coarse=correlation(sa,sb,tr,x,y,x1,y1),fine=correlation(a,b,tr,x,y,x1,y1);
+    const score=Math.min(coarse-.72,fine-.40);
+    if(score>candidate.score)candidate={score,coarse,fine};
+   }
+   return candidate;
+  });
+  const weakest=Math.min(...scores.map(r=>r.coarse)),fine=Math.min(...scores.map(r=>r.fine)),mean=scores.reduce((s,r)=>s+r.coarse,0)/4,score=Math.min(weakest-.72,fine-.40,mean-.80);
+  if(score>best.score)best={score,global:mean,weakest,median:mean,fine};
+ }
+ return best;
+}
 export function compare(a,b){
  if(!valid(a)||!valid(b))return reject("Saved or live sample is invalid; check enrollment");
  if(a.version!==b.version)return reject("Capture format changed: re-enroll one improved sample after repeatability passes");
@@ -64,7 +84,10 @@ export function compare(a,b){
  const t=align(a.texture,b.texture);
  if(t.global>=.60&&t.weakest>=.36&&t.median>=.56)return {ok:true,reason:"Fine palm-line pattern and geometry agree",tex:t.global,geo,weakest:t.weakest,median:t.median,mode:"fine"};
  const r=robustAlign(a.texture,b.texture),ok=r.score>=0&&geo<=.13;
- return {ok,reason:ok?"Aligned palm lines and geometry agree":r.score>=0?"Palm geometry is too different for a noise-tolerant match":"Palm pattern is unclear or different; improve focus and use the enrolled hand",tex:Math.max(t.global,r.global),geo,weakest:r.weakest,median:r.median,fine:r.fine,mode:"robust"};
+ if(ok)return {ok:true,reason:"Aligned palm lines and geometry agree",tex:r.global,geo,weakest:r.weakest,median:r.median,fine:r.fine,mode:"robust"};
+ const q=geo<=.13?regionalAlignment(a.texture,b.texture):{score:-Infinity,global:-1,weakest:-1,median:-1,fine:-1};
+ const accepted=q.score>=0;
+ return {ok:accepted,reason:accepted?"All four locally aligned palm regions and geometry agree":geo>.13?"Palm geometry differs and fine texture did not match":"Palm-line features disagree; no verified match",tex:Math.max(t.global,r.global,q.global),geo,weakest:q.weakest,median:q.median,fine:q.fine,mode:accepted?"regional":"no-match"};
 }
 export function verifyScan(samples,template){
  if(!Array.isArray(samples)||samples.length!==2||samples[0]?.seq===samples[1]?.seq)return reject("Two distinct live frames required");
