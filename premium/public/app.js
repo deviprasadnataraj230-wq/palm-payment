@@ -1,0 +1,106 @@
+import {startCamera,stopCamera,scanOnce,compare} from './scanner.js';
+const $=id=>document.getElementById(id);
+const enc=new TextEncoder(),dec=new TextDecoder();
+let user=null,key=null,template=null,ticket=null,expires=0,scanning=false,working=false,epoch=0,page=1,historyItems=[],hasMore=false;
+const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(n/100);
+const note=(id,text)=>$(id).textContent=text;
+const localId=id=>'palmpay-premium-template:'+id;
+const b64=bytes=>{const a=new Uint8Array(bytes);let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s);};
+const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function api(path,method='GET',body){
+ const res=await fetch('/api'+path,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','X-PalmPay-Request':'1'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ let data;try{data=await res.json()}catch{throw Error('Server response unavailable. Retry in a moment.');}
+ if(!res.ok)throw Error(data.error||'Request failed');return data;
+}
+async function makeKey(password,id){
+ const material=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt:enc.encode('PalmPay premium '+id),iterations:600000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function loadLocal(){
+ const raw=localStorage.getItem(localId(user.id));if(!raw)return null;
+ const r=JSON.parse(raw);
+ return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(r.iv),additionalData:enc.encode(user.id)},key,un64(r.data))));
+}
+async function saveLocal(sample){
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const sealed=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(user.id)},key,enc.encode(JSON.stringify(sample)));
+ const raw=JSON.stringify({iv:b64(iv),data:b64(sealed)});localStorage.setItem(localId(user.id),raw);
+ if(localStorage.getItem(localId(user.id))!==raw)throw Error('Local storage write failed');
+}
+function lock(){ticket=null;expires=0;refreshPay();}
+function refreshPay(){
+ if(ticket&&Date.now()>=expires){ticket=null;expires=0;}
+ $('payButton').disabled=!ticket||working||scanning;
+ note('payState',ticket?'Verified for '+Math.ceil((expires-Date.now())/1000)+' seconds':'Locked — verify palm');
+ $('scanButton').disabled=scanning||working;
+ $('scanButton').textContent=scanning?'Scanning…':template?'Verify enrolled palm':'Enroll one palm';
+ $('stopCamera').disabled=!user;
+}
+function screen(id){for(const name of ['landing','auth','workspace'])$(name).hidden=name!==id;window.scrollTo(0,0);}
+function open(){if(user)showPage('dashboard');else screen('auth');}
+$('openApp').onclick=open;$('getStarted').onclick=open;$('backHome').onclick=()=>screen('landing');
+const titles={dashboard:'Overview',scan:'Palm & checkout',history:'Transactions',settings:'Account settings',admin:'Administration'};
+async function showPage(name){
+ if(!user)return;if(name==='admin'&&user.role!=='admin')return;
+ if(name!=='scan'){stopCamera();lock();}
+ screen('workspace');for(const n of Object.keys(titles))$(n+'Page').hidden=n!==name;
+ for(const b of document.querySelectorAll('[data-page]'))b.classList.toggle('active',b.dataset.page===name);
+ note('pageTitle',titles[name]);note('globalStatus','');
+ try{if(name==='dashboard')await dashboard();if(name==='history'){page=1;await history();}if(name==='settings')$('displayName').value=user.displayName;if(name==='admin'){const d=await api('/admin/summary');note('adminStats',d.users+' accounts · '+d.transactions+' virtual transactions');}}
+ catch(e){note('globalStatus',e.message);}
+}
+for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>showPage(b.dataset.page);
+async function dashboard(){
+ const d=await api('/dashboard');user=d.user;note('accountBadge',user.username+' / '+user.role);
+ note('balance',money(user.balance));note('totalTransactions',String(d.stats.count));note('spent',money(d.stats.spent)+' total spent');note('attempts',String(d.scans.attempts));note('accepted',d.scans.accepted+' accepted demo scans');
+ note('enrollSummary',template?'Palm template saved on this device':user.enrolled?'Enroll on this device to continue':'No palm enrolled');
+}
+async function authenticate(create){
+ if(working||!$('authForm').reportValidity())return;working=true;$('login').disabled=$('register').disabled=true;
+ note('authStatus',create?'Creating account…':'Signing in…');const password=$('password').value;
+ try{
+ const d=await api(create?'/register':'/login','POST',{username:$('username').value.trim(),password});user=d.user;key=await makeKey(password,user.id);template=null;let localWarning='';
+ try{template=await loadLocal();}catch{localWarning='Existing local template cannot be decrypted. Delete and enroll again in settings.';}
+ if(!user.enrolled&&template){localStorage.removeItem(localId(user.id));template=null;}
+ if(template?.engine){$('engine').value=template.engine;$('weightsBox').hidden=template.engine!=='yolo';}
+ $('password').value='';$('adminNav').hidden=user.role!=='admin';note('accountBadge',user.username+' / '+user.role);
+ note('authStatus','');await showPage('dashboard');if(localWarning)note('globalStatus',localWarning);
+ }catch(e){user=null;key=null;template=null;note('authStatus',e.message);}
+ finally{working=false;$('login').disabled=$('register').disabled=false;refreshPay();}
+}
+$('authForm').onsubmit=e=>{e.preventDefault();authenticate(false);};$('register').onclick=()=>authenticate(true);
+function reset(){epoch++;stopCamera();lock();user=null;key=null;template=null;scanning=false;working=false;historyItems=[];$('password').value='';screen('auth');}
+$('logout').onclick=async()=>{if(working)return;epoch++;stopCamera();lock();try{await api('/logout','POST',{});reset();note('authStatus','Signed out.');}catch(e){note('globalStatus',e.message);}};
+$('engine').onchange=()=>{$('weightsBox').hidden=$('engine').value!=='yolo';lock();};
+$('stopCamera').onclick=()=>{epoch++;stopCamera();lock();scanning=false;note('scanStatus','Camera stopped. Saved enrollment remains.');refreshPay();};
+$('scanButton').onclick=async()=>{
+ if(!user||scanning||working)return;lock();scanning=true;const id=++epoch;refreshPay();note('scanStatus','Show one open palm and hold steady.');
+ try{
+ if(template&&template.engine!==$('engine').value)throw Error('Use the same engine as enrollment, or delete and enroll again.');
+ const sample=await scanOnce();if(id!==epoch||!user)return;
+ if(!template){const record={engine:$('engine').value,sample};await saveLocal(record);if(id!==epoch||!user)return;try{await api('/enrollment','POST',{enrolled:true});}catch(e){localStorage.removeItem(localId(user.id));throw e;}template=record;user.enrolled=true;note('scanStatus','Palm saved. Remove your hand and scan again to verify.');stopCamera();}
+ else{const r=compare(sample,template.sample);const d=await api('/verify','POST',{accepted:r.ok});if(id!==epoch||!user)return;ticket=d.ticket;expires=ticket?Date.now()+28000:0;note('scanStatus',r.ok?'Experimental match accepted. Checkout unlocked.':'Match rejected: '+r.reason+'. Payment stays locked.');}
+ }catch(e){if(id===epoch){lock();note('scanStatus',e.message);}}
+ finally{if(id===epoch){scanning=false;refreshPay();}}
+};
+$('payForm').onsubmit=async e=>{
+ e.preventDefault();if(!ticket||working||Date.now()>=expires){lock();return;}
+ const amount=Math.round(Number($('amount').value)*100),currentTicket=ticket;working=true;refreshPay();
+ try{const d=await api('/pay','POST',{amount,ticket:currentTicket,merchant:$('merchant').value.trim()});user.balance=d.balance;note('payStatus','Virtual payment completed · '+money(amount)+' · reference '+d.id.slice(0,8));}
+ catch(e){note('payStatus',e.message);}finally{working=false;lock();}
+};
+async function history(){
+ const d=await api('/transactions?page='+page+'&q='+encodeURIComponent($('search').value));historyItems=d.items;hasMore=d.hasMore;
+ const rows=historyItems.map(t=>{const tr=document.createElement('tr');for(const value of [t.merchant,money(t.amount),new Date(t.created_at).toLocaleString(),t.id.slice(0,8)]){const td=document.createElement('td');td.textContent=value;tr.append(td);}return tr;});
+ if(!rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.textContent='No transactions found.';tr.append(td);rows.push(tr);}
+ $('transactionRows').replaceChildren(...rows);note('pageNumber','Page '+page);$('prevPage').disabled=page<=1;$('nextPage').disabled=!hasMore;$('exportButton').disabled=!historyItems.length;
+}
+async function loadHistory(){try{await history()}catch(e){note('globalStatus',e.message);}}
+$('searchButton').onclick=()=>{page=1;loadHistory();};$('search').onkeydown=e=>{if(e.key==='Enter'){page=1;loadHistory();}};
+$('prevPage').onclick=()=>{if(page>1){page--;loadHistory();}};$('nextPage').onclick=()=>{if(hasMore){page++;loadHistory();}};
+$('exportButton').onclick=()=>{const field=v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';const csv=['Reference,Merchant,Amount INR,Date',...historyItems.map(t=>[t.id,t.merchant,(t.amount/100).toFixed(2),t.created_at].map(field).join(','))].join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='palmpay-transactions.csv';a.click();URL.revokeObjectURL(url);};
+$('profileForm').onsubmit=async e=>{e.preventDefault();if(working)return;working=true;try{const d=await api('/profile','PATCH',{displayName:$('displayName').value});user=d.user;note('globalStatus','Profile saved.');}catch(e){note('globalStatus',e.message);}finally{working=false;}};
+$('deletePalm').onclick=async()=>{if(working||!confirm('Delete your saved palm sample and reset enrollment?'))return;working=true;epoch++;stopCamera();lock();try{await api('/enrollment','DELETE');localStorage.removeItem(localId(user.id));template=null;user.enrolled=false;note('globalStatus','Palm sample deleted.');}catch(e){note('globalStatus',e.message);}finally{working=false;refreshPay();}};
+$('deleteForm').onsubmit=async e=>{e.preventDefault();if(working||!confirm('Permanently delete your demo account and virtual history?'))return;working=true;const id=user.id;try{await api('/account','DELETE',{password:$('deletePassword').value});localStorage.removeItem(localId(id));reset();note('authStatus','Demo account deleted.');}catch(e){note('globalStatus',e.message);}finally{$('deletePassword').value='';working=false;}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden){epoch++;scanning=false;lock();}});
+setInterval(refreshPay,500);screen('landing');
