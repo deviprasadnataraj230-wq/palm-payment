@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 const video=$("video"), overlay=$("overlay"), ctx=overlay.getContext("2d");
 const frame=document.createElement("canvas"), fctx=frame.getContext("2d",{willReadFrequently:true});
-const patch=document.createElement("canvas");patch.width=patch.height=48;
+const patch=document.createElement("canvas");patch.width=patch.height=80;
 const pc=patch.getContext("2d",{willReadFrequently:true});
 let accountKey=null,accountRecord=null,accountId=null,authBusy=false,authMessage="",historyRecords=[],enrolledEngine=null;
 let frameSequence=0,scanCount=0,scanPhase="Log in to begin",storageMessage="",
@@ -65,14 +65,14 @@ async function authenticate(create){
 }
 $("register").onclick=()=>authenticate(true);$("login").onclick=()=>authenticate(false);
 $("password").addEventListener("keydown",e=>{if(e.key==="Enter")authenticate(false);});
-function logout(){stop();scanCount=0;scanPhase="Log in to begin";storageMessage="";username=null;accountKey=null;accountRecord=null;accountId=null;enrolled=null;enrolledEngine=null;historyRecords=[];balance=100000;tx=0;authMessage="Signed out. Log in again to use your saved sample.";$("password").value="";drawHistory();msg("Sign in to continue.");refresh();}
+function logout(){$("matchDetails").textContent="";stop();scanCount=0;scanPhase="Log in to begin";storageMessage="";username=null;accountKey=null;accountRecord=null;accountId=null;enrolled=null;enrolledEngine=null;historyRecords=[];balance=100000;tx=0;authMessage="Signed out. Log in again to use your saved sample.";$("password").value="";drawHistory();msg("Sign in to continue.");refresh();}
 $("logout").onclick=()=>{if(!authBusy)logout();};
 $("resetAccount").onclick=()=>{if(!username||authBusy)return;if(!confirm("Delete this local demo account, saved palm template and demo transactions?"))return;try{localStorage.removeItem(storeKey(username));logout();authMessage="Local account deleted.";refresh();}catch(e){msg("Could not delete local account: "+e.message);}};
 function requireSeparateScan(){separated=false;absentSince=null;verified=false;verifiedUntil=0;}
-async function clearSample(){if(!username||authBusy||!confirm("Delete the saved palm sample for this account?"))return;const old=enrolled,oldEngine=enrolledEngine;authBusy=true;enrolled=null;enrolledEngine=null;requireSeparateScan();task=null;latest=null;refresh();try{await saveAccount();storageMessage="Saved palm deleted.";scanCount=0;scanPhase="Enroll again";msg("Saved sample deleted. Enroll again.");}catch(e){enrolled=old;enrolledEngine=oldEngine;msg("Could not save deletion: "+e.message);}finally{authBusy=false;refresh();}}
+async function clearSample(){if(!username||authBusy||!confirm("Delete the saved palm sample for this account?"))return;const old=enrolled,oldEngine=enrolledEngine;authBusy=true;enrolled=null;enrolledEngine=null;requireSeparateScan();task=null;latest=null;refresh();try{await saveAccount();$("matchDetails").textContent="";storageMessage="Saved palm deleted.";scanCount=0;scanPhase="Enroll again";msg("Saved sample deleted. Enroll again.");}catch(e){enrolled=old;enrolledEngine=oldEngine;msg("Could not save deletion: "+e.message);}finally{authBusy=false;refresh();}}
 $("engine").onchange=()=>{$("modelBox").hidden=$("engine").value!=="yolo";requireSeparateScan();};
 $("clear").onclick=clearSample;
-function stop(){run++;starting=false;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,48,48);fctx.clearRect(0,0,frame.width,frame.height);latest=null;task=null;requireSeparateScan();separated=!!enrolled;scanCount=0;scanPhase=enrolled?"Sample saved — camera stopped":"Camera stopped";$("tracking").textContent="Camera off. Saved enrollment retained.";refresh();}
+function stop(){run++;starting=false;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,80,80);fctx.clearRect(0,0,frame.width,frame.height);latest=null;task=null;requireSeparateScan();separated=!!enrolled;scanCount=0;scanPhase=enrolled?"Sample saved — camera stopped":"Camera stopped";$("tracking").textContent="Camera off. Saved enrollment retained.";refresh();}
 $("stop").onclick=()=>{if(!authBusy)stop();};window.addEventListener("pagehide",stop);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
 async function loadEngine(){
@@ -90,7 +90,7 @@ if($("engine").value==="mp"){
 $("start").onclick=async()=>{if(!username||starting||stream)return;starting=true;const id=++run;refresh();msg("Loading selected hand model…");try{
  await loadEngine();if(id!==run)return;
  if(!navigator.mediaDevices?.getUserMedia)throw Error("Camera requires HTTPS and a supported browser.");
- const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:640},height:{ideal:480}},audio:false});
+ const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});
  if(id!==run){s.getTracks().forEach(t=>t.stop());return;}
  stream=s;video.srcObject=s;await video.play();if(id!==run)return;
  starting=false;separated=!!enrolled;begin(enrolled?"verify":"enroll");refresh();requestAnimationFrame(t=>loop(t,id));
@@ -113,23 +113,73 @@ async function landmarks(w,h,t){
 }
 function draw(pts,w,h){if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;}ctx.clearRect(0,0,w,h);if(!pts)return;ctx.strokeStyle="#65e6b4";ctx.lineWidth=2;for(const [a,b] of edges){ctx.beginPath();ctx.moveTo(...pts[a]);ctx.lineTo(...pts[b]);ctx.stroke();}ctx.fillStyle="#d7ffef";for(const p of pts){ctx.beginPath();ctx.arc(p[0],p[1],3,0,Math.PI*2);ctx.fill();}}
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],len=a=>Math.hypot(...a);
-function descriptor(p,w,h){const fail=t=>{quality=t;return null;};if(p.some(q=>!q.every(Number.isFinite)||q[0]<0||q[0]>w||q[1]<0||q[1]>h))return fail("Keep all fingertips and wrist inside camera view");
-const wrist=p[0],axis=sub(p[9],wrist),s=len(axis);if(s<Math.max(26,Math.min(w,h)*.065))return fail("Move palm closer to the camera");const y=axis.map(v=>v/s);let x=[y[1],-y[0]];if(dot(sub(p[5],p[17]),x)<0)x=x.map(v=>-v);
-const width=Math.abs(dot(sub(p[5],p[17]),x));if(width<Math.max(22,Math.min(w,h)*.05)||width/s<.35)return fail("Face the palm directly toward camera");
-for(const k of [8,12,16,20])if(dot(sub(p[k],wrist),y)<s*1.03)return fail("Straighten fingers and show open palm");
-const cx=wrist[0]+axis[0]*.57,cy=wrist[1]+axis[1]*.57,side=Math.min(width*.72,s*.66);
-for(const a of [-.5,.5])for(const b of [-.5,.5]){const px=cx+side*(x[0]*a+y[0]*b),py=cy+side*(x[1]*a+y[1]*b);if(px<1||px>w-1||py<1||py>h-1)return fail("Center your palm in the frame");}
-if(frame.width!==w||frame.height!==h){frame.width=w;frame.height=h;}fctx.drawImage(video,0,0,w,h);
-const k=48/side;pc.setTransform(k*x[0],k*y[0],k*x[1],k*y[1],24-k*(x[0]*cx+x[1]*cy),24-k*(y[0]*cx+y[1]*cy));pc.drawImage(frame,0,0);pc.resetTransform();
-const data=pc.getImageData(0,0,48,48).data,g=[];let mean=0;for(let i=0;i<data.length;i+=4){const v=.299*data[i]+.587*data[i+1]+.114*data[i+2];g.push(v);mean+=v;}mean/=g.length;const sd=Math.sqrt(g.reduce((a,v)=>a+(v-mean)**2,0)/g.length);if(mean<35)return fail("Palm is too dark: add soft light");if(mean>225)return fail("Palm is overexposed: reduce glare");if(sd<5)return fail("Palm texture is unclear: hold steady and focus");
-const hist=[];for(let by=0;by<4;by++)for(let bx=0;bx<4;bx++){const bins=Array(8).fill(0);for(let j=by*12+1;j<by*12+11;j++)for(let i=bx*12+1;i<bx*12+11;i++){const n=j*48+i,dx=g[n+1]-g[n-1],dy=g[n+48]-g[n-48],m=Math.hypot(dx,dy),bin=Math.floor((Math.atan2(dy,dx)+Math.PI)/(2*Math.PI)*8)%8;bins[bin]+=m;}const norm=Math.hypot(...bins)||1;hist.push(...bins.map(v=>v/norm));}
-const texture=hist.map(v=>v/(Math.hypot(...hist)||1));const geometry=p.flatMap(q=>{const d=sub(q,wrist);return [dot(d,x)/s,dot(d,y)/s];});const orientation=Math.sign(axis[0]*sub(p[5],p[17])[1]-axis[1]*sub(p[5],p[17])[0]);quality="Ready";return {texture,geometry,orientation,time:performance.now(),seq:++frameSequence};}
-function compare(a,b){const tex=a.texture.reduce((s,v,i)=>s+v*b.texture[i],0);const geo=Math.sqrt(a.geometry.reduce((s,v,i)=>s+(v-b.geometry[i])**2,0)/a.geometry.length);return {tex,geo,ok:a.orientation===b.orientation&&tex>=.84&&geo<=.105};}
+const SIDE=80, TEMPLATE_VERSION=8;
+function textureFeatures(gray){
+ const n=SIDE,features=new Array(n*n).fill(0);
+ for(let y=3;y<n-3;y++)for(let x=3;x<n-3;x++){
+  const i=y*n+x;let sum=0,sq=0;
+  for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){const v=gray[i+dy*n+dx];sum+=v;sq+=v*v;}
+  const mu=sum/49,sd=Math.sqrt(Math.max(0,sq/49-mu*mu));
+  features[i]=Math.round(Math.max(-3,Math.min(3,(gray[i]-mu)/Math.max(6,sd)))*32);
+ }
+ return features;
+}
+function descriptor(p,w,h){
+ const fail=t=>{quality=t;return null;};
+ if(p.length!==21||p.some(q=>!q.every(Number.isFinite)||q[0]<0||q[0]>w||q[1]<0||q[1]>h))return fail("Keep all fingertips and wrist inside view");
+ const wrist=p[0],mcpMid=p[5].map((v,i)=>(v+p[17][i])/2),across=sub(p[5],p[17]),up=sub(mcpMid,wrist);
+ const width=len(across),height=len(up);
+ if(width<Math.max(48,Math.min(w,h)*.10)||height<Math.max(48,Math.min(w,h)*.10))return fail("Move closer: palm lines must be visible");
+ const det=across[0]*up[1]-across[1]*up[0];
+ if(Math.abs(det)/(width*height)<.75||width/height<.4||width/height>1.5)return fail("Face palm directly toward camera");
+ const axis=up.map(v=>v/height);
+ for(const k of [8,12,16,20])if(dot(sub(p[k],wrist),axis)<height*1.03)return fail("Open and straighten fingers");
+ const center=wrist.map((v,i)=>v+up[i]*.54);
+ const u=across.map(v=>v*.76),v=up.map(v=>v*.76);
+ for(const x of [-.5,.5])for(const y of [-.5,.5]){
+  const cx=center[0]+x*u[0]+y*v[0],cy=center[1]+x*u[1]+y*v[1];
+  if(cx<1||cx>w-1||cy<1||cy>h-1)return fail("Center palm in camera");
+ }
+ if(frame.width!==w||frame.height!==h){frame.width=w;frame.height=h;}fctx.drawImage(video,0,0,w,h);
+ const D=u[0]*v[1]-u[1]*v[0],a=SIDE*v[1]/D,c=-SIDE*v[0]/D,b=-SIDE*u[1]/D,d=SIDE*u[0]/D;
+ pc.setTransform(a,b,c,d,SIDE/2-a*center[0]-c*center[1],SIDE/2-b*center[0]-d*center[1]);pc.drawImage(frame,0,0);pc.resetTransform();
+ const rgba=pc.getImageData(0,0,SIDE,SIDE).data,gray=[];
+ for(let i=0;i<rgba.length;i+=4)gray.push(.299*rgba[i]+.587*rgba[i+1]+.114*rgba[i+2]);
+ const mean=gray.reduce((x,y)=>x+y,0)/gray.length;
+ if(mean<35||mean>225)return fail("Improve lighting; avoid glare");
+ let energy=0,count=0;for(let y=4;y<SIDE-4;y++)for(let x=4;x<SIDE-4;x++){const i=y*SIDE+x;energy+=(gray[i-1]+gray[i+1]+gray[i-SIDE]+gray[i+SIDE]-4*gray[i])**2;count++;}
+ if(energy/count<12)return fail("Palm lines are blurred: hold steady and move closer");
+ const texture=textureFeatures(gray);
+ // Use relative skeletal segment lengths rather than raw fingertip positions.
+ const bones=[[0,5],[0,9],[0,13],[0,17],[5,9],[9,13],[13,17],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],[17,18],[18,19],[19,20]];
+ const scale=Math.sqrt(width*height),geometry=bones.map(([i,j])=>len(sub(p[i],p[j]))/scale);
+ quality="Ready — clear palm lines";return {version:TEMPLATE_VERSION,texture,geometry,orientation:Math.sign(det),time:performance.now(),seq:++frameSequence};
+}
+function alignedSimilarity(a,b){
+ let best=-1;const n=SIDE;
+ // Small shifts compensate for imperfect landmark alignment without accepting a geometry-only match.
+ for(let dy=-5;dy<=5;dy++)for(let dx=-5;dx<=5;dx++){
+  let dot=0,aa=0,bb=0;
+  for(let y=12;y<n-12;y+=2)for(let x=12;x<n-12;x+=2){const u=a[y*n+x],v=b[(y+dy)*n+x+dx];dot+=u*v;aa+=u*u;bb+=v*v;}
+  if(aa>1000&&bb>1000)best=Math.max(best,dot/Math.sqrt(aa*bb));
+ }
+ return best;
+}
+function compare(a,b){
+ if(a?.version!==TEMPLATE_VERSION||b?.version!==TEMPLATE_VERSION)return {ok:false,reason:"Old palm template — re-enroll once",tex:0,geo:Infinity};
+ if(a.orientation!==b.orientation)return {ok:false,reason:"Different hand orientation",tex:0,geo:Infinity};
+ if(a.texture.length!==SIDE*SIDE||b.texture.length!==SIDE*SIDE||a.geometry.length!==b.geometry.length)return {ok:false,reason:"Invalid sample",tex:0,geo:Infinity};
+ const geo=Math.sqrt(a.geometry.reduce((sum,v,i)=>sum+Math.log(Math.max(.001,v)/Math.max(.001,b.geometry[i]))**2,0)/a.geometry.length);
+ const tex=alignedSimilarity(a.texture,b.texture);
+ // Experimental thresholds: require BOTH independent checks; not calibrated for identity assurance.
+ const ok=Number.isFinite(geo)&&Number.isFinite(tex)&&geo<=.19&&tex>=.60;
+ return {tex,geo,ok,reason:ok?"Both checks passed":geo>.19?"Hand geometry differs":"Palm-line texture differs"};
+}
 async function collect(){if(!task)return;const now=performance.now();if(!latest){msg("Captured "+task.samples.length+"/1 usable frame. "+$("tracking").textContent);return;}if(now-task.last<350||latest.seq===task.lastSeq)return;task.last=now;task.lastSeq=latest.seq;task.samples.push(latest);scanCount=task.samples.length;msg((task.type==="enroll"?"Enrolling":"Verifying")+"… "+task.samples.length+"/1 usable frame");
 if(task.samples.length<1)return;const t=task;task=null;
 if(t.type==="enroll"){enrolled=t.samples;enrolledEngine=$("engine").value;requireSeparateScan();authBusy=true;scanPhase="Saving encrypted palm sample";storageMessage="Writing sample to local browser storage…";refresh();try{await saveAccount();scanPhase="Enrollment saved — verify separately";storageMessage="Saved successfully. Your sample will load on your next login.";msg("Palm sample saved for "+username+". Remove your hand, then verify.");}catch(e){enrolled=null;enrolledEngine=null;scanPhase="Save failed";storageMessage="Save failed: "+e.message;msg("Could not save sample: "+e.message);}finally{authBusy=false;}}
-else{const result=compare(t.samples[0],enrolled[0]);verified=result.ok;if(verified){scanPhase="Match accepted — payment unlocked";verifiedUntil=performance.now()+30000;msg("Experimental match accepted for "+username+". One demo payment unlocked for 30 seconds.");}else{requireSeparateScan();scanPhase="Match rejected — payment locked";msg("Match rejected. Payment remains locked. Remove your hand, then retry in similar lighting.");}$("receipt").textContent=verified?"One simulated payment unlocked.":"Verification required.";}refresh();}
-function begin(type){if(!username||!stream||authBusy||task||(type==="enroll"&&enrolled)||(type==="verify"&&(!enrolled||!separated||verified)))return;verified=false;verifiedUntil=0;scanCount=0;scanPhase=type==="enroll"?"Capturing enrollment":"Capturing verification";task={type,samples:[],last:0,lastSeq:frameSequence,start:performance.now()};msg("Waiting for one clear live palm frame. Hold one open palm in good light.");refresh();}
+else{const result=compare(t.samples[0],enrolled[0]);verified=result.ok;$("matchDetails").textContent=result.reason+" • Palm-line similarity: "+Math.max(0,result.tex).toFixed(2)+" • Geometry difference: "+(Number.isFinite(result.geo)?result.geo.toFixed(2):"—")+" (experimental scores, not accuracy percentages)";if(verified){scanPhase="Match accepted — payment unlocked";verifiedUntil=performance.now()+30000;msg("Experimental match accepted for "+username+". One demo payment unlocked for 30 seconds.");}else{requireSeparateScan();scanPhase="Match rejected — payment locked";msg("Match rejected. Payment remains locked. Remove your hand, then retry in similar lighting.");}$("receipt").textContent=verified?"One simulated payment unlocked.":"Verification required.";}refresh();}
+function begin(type){if(type==="verify"&&enrolled&&enrolled[0]?.version!==TEMPLATE_VERSION){msg("Your saved sample uses the old matcher. Delete enrolled palm and capture one new sample.");scanPhase="New enrollment required";refresh();return;}if(!username||!stream||authBusy||task||(type==="enroll"&&enrolled)||(type==="verify"&&(!enrolled||!separated||verified)))return;verified=false;verifiedUntil=0;$("matchDetails").textContent="";scanCount=0;scanPhase=type==="enroll"?"Capturing enrollment":"Capturing verification";task={type,samples:[],last:0,lastSeq:frameSequence,start:performance.now()};msg("Waiting for one clear live palm frame. Hold one open palm in good light.");refresh();}
 $("enroll").onclick=()=>begin("enroll");$("verify").onclick=()=>begin("verify");$("cancelScan").onclick=()=>{if(!task)return;task=null;scanCount=0;scanPhase="Scan canceled";verified=false;verifiedUntil=0;msg("Scan canceled. Click enrollment or verification to retry.");refresh();};
 async function loop(t,id){if(id!==run||!stream)return;if(!busy&&t-last>140&&video.readyState>=2){last=t;busy=true;try{const w=video.videoWidth,h=video.videoHeight;quality="Waiting for reliable hand landmarks";const pts=await landmarks(w,h,t);if(id!==run)return;draw(pts,w,h);latest=pts?descriptor(pts,w,h):null;if(enrolled&&!separated&&!task){if(handCount===0){if(absentSince===null)absentSince=performance.now();if(performance.now()-absentSince>=750){separated=true;msg("Separate scan ready. Show the enrolled palm and click Verify.");}}else absentSince=null;}$("tracking").textContent=latest?"21/21 landmarks • palm quality ready":pts?"21/21 landmarks • "+quality:handCount>1?"Only one hand should be visible":handCount===1?quality:"No hand detected — show one open palm.";if(task&&performance.now()-task.start>35000){const count=task.samples.length;if(task.type==="verify")requireSeparateScan();task=null;scanPhase="Scan timed out — retry";msg("Scan timed out ("+count+"/1 usable frame). Check the camera quality message, then retry.");}await collect();refresh();}catch(e){if(id===run){stop();msg("Tracking error: "+e.message);}}finally{busy=false;}}
 if(id===run&&stream)requestAnimationFrame(v=>loop(v,id));}
