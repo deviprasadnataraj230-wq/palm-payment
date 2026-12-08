@@ -1,4 +1,5 @@
-import {startCamera,stopCamera,scanOnce,verifyScan} from './scanner.js';
+import {stopCamera,scanOnce,compare} from './scanner.js?v=4';
+import {validTemplate} from './matcher.js?v=4';
 const $=id=>document.getElementById(id);
 const enc=new TextEncoder(),dec=new TextDecoder();
 let user=null,key=null,template=null,ticket=null,expires=0,scanning=false,working=false,epoch=0,page=1,historyItems=[],hasMore=false,scanResult='idle';
@@ -8,7 +9,7 @@ const localId=id=>'palmpay-premium-template:'+id;
 const b64=bytes=>{const a=new Uint8Array(bytes);let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s);};
 const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function api(path,method='GET',body){
- const res=await fetch('/api'+path,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','X-PalmPay-Request':'1'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const res=await fetch('/api'+path,{method,signal:AbortSignal.timeout(20000),credentials:'same-origin',headers:{'Content-Type':'application/json','X-PalmPay-Request':'1'},...(body===undefined?{}:{body:JSON.stringify(body)})});
  let data;try{data=await res.json()}catch{throw Error('Server response unavailable. Retry in a moment.');}
  if(!res.ok)throw Error(data.error||'Request failed');return data;
 }
@@ -19,13 +20,13 @@ async function makeKey(password,id){
 async function loadLocal(){
  const raw=localStorage.getItem(localId(user.id));if(!raw)return null;
  const r=JSON.parse(raw);
- return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(r.iv),additionalData:enc.encode(user.id)},key,un64(r.data))));
+ const record=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(r.iv),additionalData:enc.encode(user.id)},key,un64(r.data))));if(!validTemplate(record?.sample)||!['mp','yolo'].includes(record.engine))throw Error('Saved sample is invalid or incompatible');return record;
 }
 async function saveLocal(sample){
  const iv=crypto.getRandomValues(new Uint8Array(12));
  const sealed=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(user.id)},key,enc.encode(JSON.stringify(sample)));
  const raw=JSON.stringify({iv:b64(iv),data:b64(sealed)});localStorage.setItem(localId(user.id),raw);
- if(localStorage.getItem(localId(user.id))!==raw)throw Error('Local storage write failed');
+ if(localStorage.getItem(localId(user.id))!==raw)throw Error('Local storage write failed');const restored=await loadLocal();if(!restored||!compare(restored.sample,sample.sample).ok)throw Error('Saved sample failed read-back comparison. Capture a clearer palm.');
 }
 function lock(){ticket=null;expires=0;refreshPay();}
 function result(state,message){scanResult=state;note('scanStatus',message);refreshPay();}
@@ -34,7 +35,7 @@ function refreshPay(){
  if(ticket&&Date.now()>=expires){ticket=null;expires=0;scanResult='expired';note('scanStatus','Verification expired. Scan your enrolled palm again.');}
  $('payButton').disabled=!ticket||working||scanning;
  note('payState',ticket?'MATCH — unlocked for '+Math.ceil((expires-Date.now())/1000)+' seconds':scanResult==='rejected'?'NO MATCH — payment locked':scanning?'SCANNING — payment locked':'LOCKED — verification required');$('payState').dataset.state=ticket?'match':scanResult==='rejected'?'reject':'locked';
- $('scanButton').disabled=scanning||working;
+ note('sampleState',template?'Saved palm loaded · '+(user?.username||'')+' · ready to compare':user?.enrolled?'Saved template unavailable in this browser':'No sample enrolled yet');$('scanButton').disabled=scanning||working;
  $('scanButton').textContent=scanning?'Scanning…':template?(scanResult==='rejected'?'Retry palm verification':'Verify enrolled palm'):user?.enrolled?'Restore enrollment in settings':'Enroll one palm';
  $('stopCamera').disabled=!user;$('scanButton').disabled=!user||scanning||working||(!template&&!!user.enrolled);
 }
@@ -44,7 +45,7 @@ $('openApp').onclick=open;$('getStarted').onclick=open;$('backHome').onclick=()=
 const titles={dashboard:'Overview',scan:'Palm & checkout',history:'Transactions',settings:'Account settings',admin:'Administration'};
 async function showPage(name){
  if(!user)return;if(name==='admin'&&user.role!=='admin')return;
- if(name!=='scan'){epoch++;scanning=false;stopCamera();lock();scanResult='idle';}else if(!template&&user.enrolled){result('idle','Saved template unavailable on this device. Use the original browser or explicitly delete enrollment in settings before enrolling again.');}
+ if(name!=='scan'){epoch++;scanning=false;stopCamera();lock();scanResult='idle';}else if(!template&&user.enrolled){result('idle','Saved template unavailable on this device. Use the original browser or explicitly delete enrollment in settings before enrolling again.');}else if(template&&!scanning&&!ticket){result('idle','Saved palm loaded. Click Verify enrolled palm to compare a fresh capture.');}
  screen('workspace');for(const n of Object.keys(titles))$(n+'Page').hidden=n!==name;
  for(const b of document.querySelectorAll('[data-page]'))b.classList.toggle('active',b.dataset.page===name);
  note('pageTitle',titles[name]);note('globalStatus','');
@@ -79,9 +80,9 @@ $('scanButton').onclick=async()=>{
  if(!user||scanning||working)return;if(!template&&user.enrolled){result('idle','Use the original enrolled browser or reset enrollment explicitly in settings.');return;}lock();scanning=true;const id=++epoch;note('payStatus','');result('scanning','Show one open palm and hold steady.');
  try{
  if(template&&template.engine!==$('engine').value)throw Error('Use the same engine as enrollment, or delete and enroll again.');
- await revoke();if(id!==epoch||!user)return;const sample=await scanOnce(template?2:1);if(id!==epoch||!user)return;
- if(!template){const record={engine:$('engine').value,sample};await saveLocal(record);if(id!==epoch||!user)return;try{await api('/enrollment','POST',{enrolled:true});}catch(e){localStorage.removeItem(localId(user.id));throw e;}template=record;user.enrolled=true;result('idle','Palm saved. Remove your hand and scan again to verify.');stopCamera();}
- else{const r=verifyScan(sample,template.sample);const d=await api('/verify','POST',{accepted:r.ok});if(id!==epoch||!user)return;ticket=r.ok&&d.accepted===true?d.ticket:null;expires=ticket?Date.now()+28000:0;result(ticket?'accepted':'rejected',ticket?'MATCH — enrolled palm comparison passed. Demo checkout unlocked.':'NO MATCH — '+r.reason+'. Payment locked. Remove your hand and click Retry palm verification.');}
+ await revoke();if(id!==epoch||!user)return;note('scanDetails','');const sample=await scanOnce(1);if(id!==epoch||!user)return;
+ if(!template){const record={engine:$('engine').value,sample};await saveLocal(record);if(id!==epoch||!user)return;try{await api('/enrollment','POST',{enrolled:true});}catch(e){localStorage.removeItem(localId(user.id));throw e;}template=record;user.enrolled=true;result('idle','Palm saved and read-back comparison passed. Remove your hand and scan again to verify.');stopCamera();}
+ else{result('scanning','Palm captured. Comparing with your saved enrollment…');const r=compare(sample,template.sample);note('scanDetails','Comparison: '+r.reason+' · texture '+(Number.isFinite(r.tex)&&r.tex>=0?r.tex.toFixed(2):'—')+' · geometry difference '+(Number.isFinite(r.geo)?r.geo.toFixed(2):'—')+' (experimental scores, not accuracy percentages).');if(!r.ok)result('rejected','NO MATCH — '+r.reason+'. Payment remains locked.');else result('scanning','Local comparison passed. Requesting one-time demo payment authorization…');const d=await api('/verify','POST',{accepted:r.ok});if(id!==epoch||!user)return;ticket=r.ok&&d.accepted===true&&typeof d.ticket==='string'&&d.ticket?d.ticket:null;expires=ticket?Date.now()+28000:0;result(ticket?'accepted':r.ok?'error':'rejected',ticket?'MATCH — saved palm comparison passed. Demo checkout unlocked.':r.ok?'Comparison passed, but payment authorization was not issued. Retry verification.':'NO MATCH — '+r.reason+'. Payment locked. Retry with your enrolled palm.');}
  }catch(e){if(id===epoch){lock();result('error','Scan could not complete: '+e.message+'. Retry when ready.');}}
  finally{if(id===epoch){scanning=false;refreshPay();}}
 };
