@@ -1,10 +1,18 @@
-import {stopCamera,scanOnce,compare} from './scanner.js?v=8';
-import {validTemplate} from './matcher.js?v=8';
+import {stopCamera,scanOnce,compare} from './scanner.js?v=9';
+import {validTemplate} from './matcher.js?v=9';
 const $=id=>document.getElementById(id);
 const enc=new TextEncoder(),dec=new TextDecoder();
 let user=null,key=null,template=null,ticket=null,expires=0,scanning=false,working=false,epoch=0,page=1,historyItems=[],hasMore=false,scanResult='idle',lastStage='Idle',localCheck='Not checked',repeatabilityReport='Not tested';
 const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(n/100);
 const note=(id,text)=>$(id).textContent=text;
+function applyTheme(value){const light=value==='light';document.documentElement.dataset.theme=light?'light':'dark';$('themeToggle').textContent=light?'☾ Dark':'☀ Light';$('themeToggle').setAttribute('aria-pressed',String(light));try{localStorage.setItem('palmpay-theme',light?'light':'dark');}catch{}}
+let initialTheme='dark';try{initialTheme=localStorage.getItem('palmpay-theme')||'dark';}catch{}
+applyTheme(initialTheme);
+$('themeToggle').onclick=()=>applyTheme(document.documentElement.dataset.theme==='light'?'dark':'light');
+function passwordVisibility(show){$('password').type=show?'text':'password';$('showPassword').textContent=show?'Hide':'Show';$('showPassword').setAttribute('aria-pressed',String(show));}
+$('showPassword').onclick=()=>passwordVisibility($('password').type==='password');
+function comparisonState(saved,live,status){note('compareSaved',saved);note('compareLive',live);note('compareResult',status);}
+
 const localId=id=>'palmpay-premium-template:'+id;
 const b64=bytes=>{const a=new Uint8Array(bytes);let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s);};
 const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -32,7 +40,7 @@ function lock(){ticket=null;expires=0;refreshPay();}
 function result(state,message){scanResult=state;note('scanStatus',message);refreshPay();}
 function stage(s){lastStage=s;note('diagnosticStage',s);}
 function selfCheck(){if(!template){localCheck='No readable saved template';return;}const r=compare(template.sample,template.sample);localCheck=r.ok?'Saved template self-check passed':'Saved template self-check failed: '+r.reason;}
-$('copyDiagnostics').onclick=async()=>{const report=['PalmPay matcher v8','Stage: '+lastStage,'Saved sample check: '+localCheck,'Camera repeatability: '+repeatabilityReport,'Tracking: '+$('tracking').textContent,'Result: '+$('scanStatus').textContent,$('scanDetails').textContent,'Payment: '+$('payState').textContent].join('\n');try{await navigator.clipboard.writeText(report);note('diagnosticCopy','Diagnostic text copied. No palm image, password or account ID included.');}catch{note('diagnosticCopy','Copy the diagnostic text shown here.');note('diagnosticStage',report);}};
+$('copyDiagnostics').onclick=async()=>{const report=['PalmPay matcher v9','Stage: '+lastStage,'Saved sample check: '+localCheck,'Camera repeatability: '+repeatabilityReport,'Tracking: '+$('tracking').textContent,'Result: '+$('scanStatus').textContent,$('scanDetails').textContent,'Payment: '+$('payState').textContent].join('\n');try{await navigator.clipboard.writeText(report);note('diagnosticCopy','Diagnostic text copied. No palm image, password or account ID included.');}catch{note('diagnosticCopy','Copy the diagnostic text shown here.');note('diagnosticStage',report);}};
 async function revoke(){lock();if(user)await api('/verification','DELETE');}
 function refreshPay(){
  if(ticket&&Date.now()>=expires){ticket=null;expires=0;scanResult='expired';note('scanStatus','Verification expired. Scan your enrolled palm again.');}
@@ -47,7 +55,7 @@ function open(){if(user)showPage('dashboard');else screen('auth');}
 $('openApp').onclick=open;$('getStarted').onclick=open;$('backHome').onclick=()=>screen('landing');
 const titles={dashboard:'Overview',scan:'Palm & checkout',history:'Transactions',settings:'Account settings',admin:'Administration'};
 async function showPage(name){
- if(!user)return;if(name==='admin'&&user.role!=='admin')return;
+ if(!user)return;if(name==='scan')comparisonState(template?'Saved template loaded':'No saved template','Waiting for scan','Locked until verified');if(name==='admin'&&user.role!=='admin')return;
  if(name!=='scan'){epoch++;scanning=false;stopCamera();lock();scanResult='idle';}else if(!template&&user.enrolled){result('idle','Saved template unavailable on this device. Use the original browser or explicitly delete enrollment in settings before enrolling again.');}else if(template&&!scanning&&!ticket){result('idle','Saved palm loaded. Click Verify enrolled palm to compare a fresh capture.');}
  screen('workspace');for(const n of Object.keys(titles))$(n+'Page').hidden=n!==name;
  for(const b of document.querySelectorAll('[data-page]'))b.classList.toggle('active',b.dataset.page===name);
@@ -69,13 +77,13 @@ async function authenticate(create){
  try{template=await loadLocal();selfCheck();}catch{localCheck='Saved template could not be read';localWarning='Existing local template cannot be decrypted. Delete and enroll again in settings.';}
  if(!user.enrolled&&template){localStorage.removeItem(localId(user.id));template=null;}
  if(template?.engine){$('engine').value=template.engine;$('weightsBox').hidden=template.engine!=='yolo';}
- $('password').value='';$('adminNav').hidden=user.role!=='admin';note('accountBadge',user.username+' / '+user.role);
+ $('password').value='';passwordVisibility(false);$('adminNav').hidden=user.role!=='admin';note('accountBadge',user.username+' / '+user.role);
  note('authStatus','');await showPage('dashboard');if(localWarning)note('globalStatus',localWarning);
  }catch(e){user=null;key=null;template=null;note('authStatus',e.message);}
  finally{working=false;$('login').disabled=$('register').disabled=false;refreshPay();}
 }
 $('authForm').onsubmit=e=>{e.preventDefault();authenticate(false);};$('register').onclick=()=>authenticate(true);
-function reset(){epoch++;stopCamera();scanResult='idle';lock();user=null;key=null;template=null;scanning=false;working=false;historyItems=[];$('password').value='';screen('auth');}
+function reset(){epoch++;stopCamera();scanResult='idle';lock();user=null;key=null;template=null;scanning=false;working=false;historyItems=[];$('password').value='';passwordVisibility(false);comparisonState('No sample loaded','Not captured','Locked');screen('auth');}
 $('logout').onclick=async()=>{if(working)return;epoch++;stopCamera();lock();try{await api('/logout','POST',{});reset();note('authStatus','Signed out.');}catch(e){note('globalStatus',e.message);}};
 $('engine').onchange=()=>{$('weightsBox').hidden=$('engine').value!=='yolo';lock();};
 $('stopCamera').onclick=async()=>{epoch++;stopCamera();lock();scanning=false;result('idle','Camera stopped. Saved enrollment remains.');refreshPay();try{await revoke();}catch(e){note('scanStatus','Camera stopped; server revoke failed. Retry before paying.');}};
@@ -90,10 +98,10 @@ $('scanButton').onclick=async()=>{
  if(!user||scanning||working)return;if(!template&&user.enrolled){result('idle','Use the original enrolled browser or reset enrollment explicitly in settings.');return;}lock();scanning=true;const id=++epoch;note('payStatus','');stage('01 / Checking session and saved enrollment');note('scanDetails','');result('scanning','Show one open palm and hold steady.');
  try{
  if(template&&template.engine!==$('engine').value)throw Error('Use the same engine as enrollment, or delete and enroll again.');
- await revoke();if(id!==epoch||!user)return;stage('02 / Capturing a sharp palm frame');if(template&&template.sample.version!==9)throw Error('Older sample format. Run Check camera repeatability first; if it passes, delete enrolled palm in Settings and enroll once again.');const sample=await scanOnce(1);if(id!==epoch||!user)return;stage('03 / Palm frame captured');
- if(!template){const record={engine:$('engine').value,sample};await saveLocal(record);if(id!==epoch||!user)return;try{await api('/enrollment','POST',{enrolled:true});}catch(e){localStorage.removeItem(localId(user.id));throw e;}template=record;user.enrolled=true;selfCheck();stage('04 / Saved template verified and retained');result('idle','Palm saved and read-back comparison passed. Remove your hand and scan again to verify.');stopCamera();}
- else{stage('04 / Comparing live frame to stored palm');result('scanning','Palm captured. Comparing with your saved enrollment…');await new Promise(resolve=>requestAnimationFrame(()=>resolve()));if(id!==epoch||!user)return;const r=compare(sample,template.sample);note('scanDetails','Comparison: '+r.reason+' · texture '+(Number.isFinite(r.tex)&&r.tex>=0?r.tex.toFixed(2):'—')+' · geometry difference '+(Number.isFinite(r.geo)?r.geo.toFixed(2):'—')+' · method '+(r.mode||'geometry/orientation check')+' (experimental scores, not accuracy percentages). Capture: '+summarizeCapture(sample));if(!r.ok)result('rejected','NO MATCH — '+r.reason+'. Payment remains locked.');else result('scanning','Local comparison passed. Requesting one-time demo payment authorization…');stage(r.ok?'05 / Local match accepted; waiting for demo authorization':'05 / Local matcher rejected; payment locked');const d=await api('/verify','POST',{accepted:r.ok});if(id!==epoch||!user)return;ticket=r.ok&&d.accepted===true&&typeof d.ticket==='string'&&d.ticket?d.ticket:null;expires=ticket?Date.now()+28000:0;stage(ticket?'06 / Demo authorization issued':r.ok?'06 / Server did not issue authorization':'06 / No match; authorization denied');result(ticket?'accepted':r.ok?'error':'rejected',ticket?'MATCH — saved palm comparison passed. Demo checkout unlocked.':r.ok?'Comparison passed, but payment authorization was not issued. Retry verification.':'NO MATCH — '+r.reason+'. Payment locked. Retry with your enrolled palm.');}
- }catch(e){if(id===epoch){lock();stage(lastStage+' — error');result('error','Scan could not complete: '+e.message+'. Retry when ready.');}}
+ await revoke();if(id!==epoch||!user)return;stage('02 / Capturing a sharp palm frame');comparisonState(template?'Saved template loaded':'New enrollment','Capturing live sample','Waiting');if(template&&template.sample.version!==9)throw Error('Older sample format. Run Check camera repeatability first; if it passes, delete enrolled palm in Settings and enroll once again.');const sample=await scanOnce(1);if(id!==epoch||!user)return;stage('03 / Palm frame captured');comparisonState(template?'Saved template loaded':'New enrollment','Live sample captured','Processing');
+ if(!template){const record={engine:$('engine').value,sample};await saveLocal(record);if(id!==epoch||!user)return;try{await api('/enrollment','POST',{enrolled:true});}catch(e){localStorage.removeItem(localId(user.id));throw e;}template=record;user.enrolled=true;selfCheck();stage('04 / Saved template verified and retained');comparisonState('Encrypted template saved','Enrollment complete','Locked — fresh verification required');result('idle','Palm saved and read-back comparison passed. Remove your hand and scan again to verify.');stopCamera();}
+ else{stage('04 / Comparing live frame to stored palm');result('scanning','Palm captured. Comparing with your saved enrollment…');await new Promise(resolve=>requestAnimationFrame(()=>resolve()));if(id!==epoch||!user)return;const r=compare(sample,template.sample);comparisonState('Saved template compared','Live sample compared',r.ok?'MATCH — awaiting authorization':'NO MATCH — payment locked');note('scanDetails','Comparison: '+r.reason+' · texture '+(Number.isFinite(r.tex)&&r.tex>=0?r.tex.toFixed(2):'—')+' · geometry difference '+(Number.isFinite(r.geo)?r.geo.toFixed(2):'—')+' · method '+(r.mode||'geometry/orientation check')+' (experimental scores, not accuracy percentages). Capture: '+summarizeCapture(sample));if(!r.ok)result('rejected','NO MATCH — '+r.reason+'. Payment remains locked.');else result('scanning','Local comparison passed. Requesting one-time demo payment authorization…');stage(r.ok?'05 / Local match accepted; waiting for demo authorization':'05 / Local matcher rejected; payment locked');const d=await api('/verify','POST',{accepted:r.ok});if(id!==epoch||!user)return;ticket=r.ok&&d.accepted===true&&typeof d.ticket==='string'&&d.ticket?d.ticket:null;expires=ticket?Date.now()+28000:0;comparisonState('Saved template compared','Live sample compared',ticket?'MATCH — payment unlocked':r.ok?'Authorization failed — locked':'NO MATCH — payment locked');stage(ticket?'06 / Demo authorization issued':r.ok?'06 / Server did not issue authorization':'06 / No match; authorization denied');result(ticket?'accepted':r.ok?'error':'rejected',ticket?'MATCH — saved palm comparison passed. Demo checkout unlocked.':r.ok?'Comparison passed, but payment authorization was not issued. Retry verification.':'NO MATCH — '+r.reason+'. Payment locked. Retry with your enrolled palm.');}
+ }catch(e){if(id===epoch){lock();comparisonState(template?'Saved template loaded':'No saved template','Scan incomplete','Locked — scan error');stage(lastStage+' — error');result('error','Scan could not complete: '+e.message+'. Retry when ready.');}}
  finally{if(id===epoch){scanning=false;refreshPay();}}
 };
 $('payForm').onsubmit=async e=>{
