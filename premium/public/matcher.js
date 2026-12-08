@@ -31,14 +31,39 @@ function align(a,b){
  return best;
 }
 export function validTemplate(s){return valid(s);}
+// Local coarse-to-fine palm-line matcher. Experimental thresholds, not calibrated biometric security.
+function smooth(texture){
+ const horizontal=new Float32Array(N*N),out=new Float32Array(N*N),weights=[1,4,6,4,1];
+ for(let y=2;y<N-2;y++)for(let x=2;x<N-2;x++){let sum=0;for(let k=-2;k<=2;k++)sum+=weights[k+2]*texture[y*N+x+k];horizontal[y*N+x]=sum/16;}
+ for(let y=4;y<N-4;y++)for(let x=2;x<N-2;x++){let sum=0;for(let k=-2;k<=2;k++)sum+=weights[k+2]*horizontal[(y+k)*N+x];out[y*N+x]=sum/16;}
+ return out;
+}
+function robustAlign(a,b){
+ const sa=smooth(a),sb=smooth(b);
+ let best={score:-Infinity,global:-1,weakest:-1,median:-1,fine:-1};
+ for(const scale of [1,.94,1.06])for(const angle of [0,-.0698132,.0698132]){
+  const c=Math.cos(angle)*scale,s=Math.sin(angle)*scale;
+  for(let dy=-6;dy<=6;dy++)for(let dx=-6;dx<=6;dx++){
+   const tr={dx,dy,c,s},g=correlation(sa,sb,tr,12,12,68,68);
+   if(g<.72)continue;
+   const regions=[[12,12,40,40],[40,12,68,40],[12,40,40,68],[40,40,68,68]].map(([x,y,x1,y1])=>correlation(sa,sb,tr,x,y,x1,y1)).sort((x,y)=>x-y);
+   const weakest=regions[0],median=(regions[1]+regions[2])/2,fine=correlation(a,b,tr,12,12,68,68);
+   const score=Math.min(g-.72,weakest-.47,median-.68,fine-.35);
+   if(score>best.score)best={score,global:g,weakest,median,fine};
+   if(score>=.18)return best;
+  }
+ }
+ return best;
+}
 export function compare(a,b){
- if(!valid(a)||!valid(b))return reject("Invalid or outdated palm sample; re-enroll once if needed");
- if(a.orientation!==b.orientation)return reject("Different hand orientation");
+ if(!valid(a)||!valid(b))return reject("Saved or live sample is invalid; check enrollment");
+ if(a.orientation!==b.orientation)return reject("Different hand orientation — use the enrolled hand, palm facing camera");
  const geo=Math.sqrt(a.geometry.reduce((sum,v,i)=>sum+Math.log(v/b.geometry[i])**2,0)/19);
- if(!Number.isFinite(geo)||geo>.16)return {ok:false,reason:"Hand geometry differs",tex:0,geo};
+ if(!Number.isFinite(geo)||geo>.16)return {ok:false,reason:"Hand geometry differs — hold the same hand flat",tex:0,geo};
  const t=align(a.texture,b.texture);
- const ok=t.global>=.60&&t.weakest>=.36&&t.median>=.56;
- return {ok,reason:ok?"Palm-line regions and hand geometry agree":"Palm-line pattern is different or unclear",tex:t.global,geo,weakest:t.weakest,median:t.median};
+ if(t.global>=.60&&t.weakest>=.36&&t.median>=.56)return {ok:true,reason:"Fine palm-line pattern and geometry agree",tex:t.global,geo,weakest:t.weakest,median:t.median,mode:"fine"};
+ const r=robustAlign(a.texture,b.texture),ok=r.score>=0&&geo<=.13;
+ return {ok,reason:ok?"Aligned palm lines and geometry agree":r.score>=0?"Palm geometry is too different for a noise-tolerant match":"Palm pattern is unclear or different; improve focus and use the enrolled hand",tex:Math.max(t.global,r.global),geo,weakest:r.weakest,median:r.median,fine:r.fine,mode:"robust"};
 }
 export function verifyScan(samples,template){
  if(!Array.isArray(samples)||samples.length!==2||samples[0]?.seq===samples[1]?.seq)return reject("Two distinct live frames required");
