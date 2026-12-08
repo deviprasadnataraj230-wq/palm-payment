@@ -18,8 +18,10 @@ uploads/
 palm_samples/
 palm_prints/
 palmprints/
+palm_images/
 static/uploads/
 static/palm_prints/
+static/palm_images/
 dataset/
 datasets/
 logs/
