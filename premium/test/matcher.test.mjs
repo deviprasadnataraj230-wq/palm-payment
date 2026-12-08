@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {compare,verifyScan} from '../public/matcher.js';
+let seed=91;const next=()=>{seed=(seed*1664525+1013904223)>>>0;return Math.round((seed/4294967296-.5)*120)};
+const base=Array.from({length:6400},next),other=Array.from({length:6400},next);
+const sample=(seq,texture=base,orientation=1,geometry=Array(19).fill(.5))=>({version:8,texture,orientation,geometry,seq});
+const shifted=Array.from({length:6400},(_,i)=>i%80>=3?base[i-3]:0);
+const partial=base.map((v,i)=>i%80>=40&&Math.floor(i/80)>=40?other[i]:v);
+test('matching synthetic texture with small shift passes',()=>assert(compare(sample(2,shifted),sample(1)).ok));
+test('different texture and partial regional mismatch fail',()=>{assert(!compare(sample(2,other),sample(1)).ok);assert(!compare(sample(2,partial),sample(1)).ok)});
+test('opposite hand, different geometry and invalid samples fail',()=>{assert(!compare(sample(2,base,-1),sample(1)).ok);assert(!compare(sample(2,base,1,Array(19).fill(.9)),sample(1)).ok);assert(!compare(sample(2,Array(6400).fill(0)),sample(1)).ok);assert(!compare({version:7},sample(1)).ok)});
+test('two distinct consistent frames required; one mismatch locks',()=>{assert(verifyScan([sample(2),sample(3,shifted)],sample(1)).ok);assert(!verifyScan([sample(2),sample(3,other)],sample(1)).ok);assert(!verifyScan([sample(2),sample(2)],sample(1)).ok);assert(!verifyScan([sample(2)],sample(1)).ok)});
