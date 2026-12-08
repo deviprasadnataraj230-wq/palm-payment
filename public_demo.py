@@ -1,7 +1,7 @@
 """Free-hosting, synthetic-only PalmPay demonstration.
 The original Flask/PyTorch application remains unchanged.
 """
-from flask import Flask, Response, jsonify
+from flask import Flask, Response, jsonify, render_template
 
 app = Flask(__name__)
 
@@ -35,7 +35,7 @@ $("pay").onclick=()=>{if(!verified)return;const a=Number($("amount").value),n=Ma
 $("reset").onclick=()=>location.reload();refresh();
 </script></body></html>"""
 
-@app.get("/")
+@app.get("/simulation")
 def index():
     response = Response(PAGE, mimetype="text/html")
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -44,6 +44,15 @@ def index():
     response.headers["Cache-Control"] = "no-store"
     return response
 
+@app.get("/")
+def live_palm():
+    response = Response(render_template("live_palm_demo.html"), mimetype="text/html")
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 @app.get("/health")
 def health():
-    return jsonify(status="ok", mode="synthetic-demo")
+    return jsonify(status="ok", mode="local-camera-demo")
