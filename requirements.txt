@@ -1,0 +1,14 @@
+flask
+opencv-python
+numpy
+torch
+torchvision
+Pillow
+scikit-learn
+mediapipe
+Flask-Mail
+Flask-SQLAlchemy
+Flask-Login
+python-dotenv
+psycopg2-binary
+pytz
