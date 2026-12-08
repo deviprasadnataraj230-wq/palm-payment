@@ -1,9 +1,9 @@
-import {compare,verifyScan} from './matcher.js?v=6';
+import {compare,verifyScan} from './matcher.js?v=7';
 // Adapted from the original PalmPay prototype. All biometric processing stays local.
 const $=id=>document.getElementById(id);
 const video=$("video"),overlay=$("overlay"),ctx=overlay.getContext("2d");
 const frame=document.createElement("canvas"),fctx=frame.getContext("2d",{willReadFrequently:true});
-const patch=document.createElement("canvas");patch.width=patch.height=80;const pc=patch.getContext("2d",{willReadFrequently:true});
+const patch=document.createElement("canvas");patch.width=patch.height=80;const pc=patch.getContext("2d",{willReadFrequently:true});const roi=$("roiPreview"),rc=roi.getContext("2d");
 let detector=null,ort=null,session=null,quality="",handCount=0,frameSequence=0,stream=null,starting=false,pending=null,generation=0,busy=false,last=0;
 const edges=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[17,0]];
 
@@ -67,7 +67,7 @@ function descriptor(p,w,h){
  }
  // The inference loop already froze this exact frame before obtaining landmarks.
  const D=u[0]*v[1]-u[1]*v[0],a=SIDE*v[1]/D,c=-SIDE*v[0]/D,b=-SIDE*u[1]/D,d=SIDE*u[0]/D;
- pc.setTransform(a,b,c,d,SIDE/2-a*center[0]-c*center[1],SIDE/2-b*center[0]-d*center[1]);pc.drawImage(frame,0,0);pc.resetTransform();
+ pc.setTransform(a,b,c,d,SIDE/2-a*center[0]-c*center[1],SIDE/2-b*center[0]-d*center[1]);pc.drawImage(frame,0,0);pc.resetTransform();rc.clearRect(0,0,roi.width,roi.height);rc.drawImage(patch,0,0,roi.width,roi.height);
  const rgba=pc.getImageData(0,0,SIDE,SIDE).data,gray=[];
  for(let i=0;i<rgba.length;i+=4)gray.push(.299*rgba[i]+.587*rgba[i+1]+.114*rgba[i+2]);
  const mean=gray.reduce((x,y)=>x+y,0)/gray.length;
@@ -78,11 +78,11 @@ function descriptor(p,w,h){
  // Use relative skeletal segment lengths rather than raw fingertip positions.
  const bones=[[0,5],[0,9],[0,13],[0,17],[5,9],[9,13],[13,17],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],[17,18],[18,19],[19,20]];
  const scale=Math.sqrt(width*height),geometry=bones.map(([i,j])=>len(sub(p[i],p[j]))/scale);
- quality="Ready — clear palm lines";return {version:TEMPLATE_VERSION,texture,geometry,orientation:Math.sign(det),time:performance.now(),seq:++frameSequence,captureQuality:Math.min(80,energy/count)*Math.min(1,width/160)*Math.min(1,height/160)};
+ quality="Ready — clear palm lines";const diagnostics={sourceWidth:w,sourceHeight:h,palmWidth:Math.round(width),palmHeight:Math.round(height),focus:Math.round(energy/count),brightness:Math.round(mean)};return {diagnostics,version:TEMPLATE_VERSION,texture,geometry,orientation:Math.sign(det),time:performance.now(),seq:++frameSequence,captureQuality:Math.min(80,energy/count)*Math.min(1,width/160)*Math.min(1,height/160)};
 }
 export {compare,verifyScan};
 export function isOpen(){return !!stream;}
-export function stopCamera(){generation++;starting=false;if(pending){clearTimeout(pending.timer);pending.reject(Error("Scan canceled"));pending=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,80,80);fctx.clearRect(0,0,frame.width,frame.height);$("tracking").textContent="Camera off";$("engine").disabled=false;$("weights").disabled=false;}
+export function stopCamera(){generation++;starting=false;if(pending){clearTimeout(pending.timer);pending.reject(Error("Scan canceled"));pending=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,80,80);rc.clearRect(0,0,roi.width,roi.height);fctx.clearRect(0,0,frame.width,frame.height);$("tracking").textContent="Camera off";$("engine").disabled=false;$("weights").disabled=false;}
 export async function startCamera(){if(stream)return;if(starting)throw Error("Camera is starting");starting=true;const id=++generation;$("engine").disabled=true;$("weights").disabled=true;$("tracking").textContent="Loading hand tracking model…";
 try{await loadEngine();if(id!==generation)throw Error("Camera canceled");if(!navigator.mediaDevices?.getUserMedia)throw Error("Camera requires HTTPS");const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});if(id!==generation){s.getTracks().forEach(t=>t.stop());throw Error("Camera canceled");}stream=s;video.srcObject=s;await video.play();if(id!==generation)throw Error("Camera canceled");starting=false;requestAnimationFrame(t=>loop(t,id));}
 catch(e){if(id===generation)stopCamera();throw e}}
