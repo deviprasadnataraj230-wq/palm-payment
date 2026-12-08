@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node server/index.mjs",
     "test": "node --test",
-    "check": "node --check server/index.mjs && node --check server/security.mjs && node --check public/app.js && node --check public/scanner.js"
+    "check": "node --check server/index.mjs && node --check server/security.mjs && node --check public/app.js && node --check public/scanner.js",
+    "test:integration": "node scripts/integration.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",
