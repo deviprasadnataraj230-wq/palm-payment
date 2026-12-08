@@ -9,14 +9,14 @@ const edges=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11
 const msg=t=>$("message").textContent=t;
 const money=n=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR"}).format(n/100);
 function refresh(){
-if(verified && performance.now()>=verifiedUntil){verified=false;verifiedUntil=0;$("receipt").textContent="Verification expired. Scan again.";}
-const ready=!!username&&!!stream&&!!latest&&performance.now()-latest.time<1000&&!task;
+if(verified && performance.now()>=verifiedUntil){verified=false;verifiedUntil=0;requireSeparateScan();$("receipt").textContent="Verification expired. Remove your palm and scan again.";}
+const ready=!!username&&!!stream&&!task;
 $("start").disabled=!username||!!stream||starting;$("stop").disabled=!stream&&!starting;
 $("enroll").disabled=!ready||!!enrolled;$("verify").disabled=!ready||!enrolled||!separated||verified;
 $("pay").disabled=!username||!enrolled||!verified||!stream||!!task;
 $("engine").disabled=!!stream||starting;$("weights").disabled=!!stream||starting;
 $("username").disabled=!!username;$("register").disabled=!!username;
-$("accountStatus").textContent=username?"Registered: "+username+" (this tab only)":"No username registered.";
+$("accountStatus").textContent=username?"Registered: "+username+" (this tab only)":$("username").value.trim()&&!/^[A-Za-z0-9_-]{3,24}$/.test($("username").value.trim())?"Use 3–24 letters, numbers, underscores or hyphens.":"Enter a demo username and click Register.";
 $("enrollmentStatus").textContent=enrolled?"Sample enrolled for "+username+".":"No sample enrolled.";
 $("verificationStatus").textContent=verified?"Experimental match accepted for "+username+". Payment unlocked.":!enrolled?"Enroll first.":!separated?"Remove your palm from the camera, then show it again.":"Ready for a separate verification scan.";
 $("balance").textContent=money(balance);}
@@ -28,7 +28,7 @@ $("engine").onchange=()=>{$("modelBox").hidden=$("engine").value!=="yolo";clearS
 $("clear").onclick=clearSample;
 function stop(){run++;starting=false;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);clearSample();fctx.clearRect(0,0,frame.width,frame.height);$("tracking").textContent="Camera off. Enrollment cleared.";}
 $("stop").onclick=stop;window.addEventListener("pagehide",stop);
-document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){verified=false;verifiedUntil=0;task=null;latest=null;refresh();}});
 async function loadEngine(){
 if($("engine").value==="mp"){
  if(!detector){const base="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21";
@@ -83,8 +83,8 @@ function collect(){if(!task||!latest)return;const now=performance.now();if(now-t
 if(task.samples.length<5)return;const t=task;task=null;
 if(t.type==="enroll"){enrolled=t.samples;requireSeparateScan();msg("Palm enrolled for "+username+". Remove your hand from view, then scan again.");}
 else{const best=t.samples.map(a=>enrolled.map(b=>compare(a,b)).sort((a,b)=>Number(b.ok)-Number(a.ok)||b.tex-a.tex)[0]);const passes=best.filter(x=>x.ok).length;verified=passes>=4;if(verified){verifiedUntil=performance.now()+30000;msg("Experimental match accepted for "+username+". One demo payment unlocked for 30 seconds.");}else{requireSeparateScan();msg("Match rejected. Payment remains locked. Remove your hand and try the enrolled palm again.");}$("receipt").textContent=verified?"One simulated payment unlocked.":"Verification required.";}refresh();}
-function begin(type){if(!username||!stream||!latest||performance.now()-latest.time>=1000||task||(type==="enroll"&&enrolled)||(type==="verify"&&(!enrolled||!separated||verified)))return;verified=false;verifiedUntil=0;task={type,samples:[],last:0,start:performance.now()};refresh();}
+function begin(type){if(!username||!stream||task||(type==="enroll"&&enrolled)||(type==="verify"&&(!enrolled||!separated||verified)))return;verified=false;verifiedUntil=0;task={type,samples:[],last:0,start:performance.now()};msg("Waiting for five clear live palm frames. Hold one open palm in good light.");refresh();}
 $("enroll").onclick=()=>begin("enroll");$("verify").onclick=()=>begin("verify");
-async function loop(t,id){if(id!==run||!stream)return;if(!busy&&t-last>140&&video.readyState>=2){last=t;busy=true;try{const w=video.videoWidth,h=video.videoHeight,pts=await landmarks(w,h,t);if(id!==run)return;draw(pts,w,h);latest=pts?descriptor(pts,w,h):null;if(enrolled&&!separated&&!task){if(!pts){if(absentSince===null)absentSince=performance.now();if(performance.now()-absentSince>=750){separated=true;msg("Separate scan ready. Show the enrolled palm and click Verify.");}}else absentSince=null;}$("tracking").textContent=latest?"21 landmarks • palm quality ready":pts?"21 landmarks • adjust pose or lighting":"Show exactly one open palm.";if(task&&performance.now()-task.start>12000){if(task.type==="verify")requireSeparateScan();task=null;msg("Not enough clear frames. Try again.");}collect();refresh();}catch(e){if(id===run){stop();msg("Tracking error: "+e.message);}}finally{busy=false;}}
+async function loop(t,id){if(id!==run||!stream)return;if(!busy&&t-last>140&&video.readyState>=2){last=t;busy=true;try{const w=video.videoWidth,h=video.videoHeight,pts=await landmarks(w,h,t);if(id!==run)return;draw(pts,w,h);latest=pts?descriptor(pts,w,h):null;if(enrolled&&!separated&&!task){if(!pts){if(absentSince===null)absentSince=performance.now();if(performance.now()-absentSince>=750){separated=true;msg("Separate scan ready. Show the enrolled palm and click Verify.");}}else absentSince=null;}$("tracking").textContent=latest?"21 landmarks • palm quality ready":pts?"21 landmarks • adjust pose or lighting":"Show exactly one open palm.";if(task&&performance.now()-task.start>20000){if(task.type==="verify")requireSeparateScan();task=null;msg("No sufficient clear palm frames. Move closer, open all fingers and improve lighting, then try again.");}collect();refresh();}catch(e){if(id===run){stop();msg("Tracking error: "+e.message);}}finally{busy=false;}}
 if(id===run&&stream)requestAnimationFrame(v=>loop(v,id));}
 $("pay").onclick=()=>{if(!username||!enrolled||!stream||task||!verified||performance.now()>=verifiedUntil){refresh();return;}const a=Number($("amount").value),n=Math.round(a*100);if(!Number.isFinite(a)||n<100||n>balance||Math.abs(a*100-n)>1e-5){$("receipt").textContent="Enter a valid amount within your virtual balance.";return;}balance-=n;requireSeparateScan();tx++;if(tx===1)$("history").replaceChildren();const li=document.createElement("li");li.textContent="DEMO-"+tx+" • "+username+" • "+money(n)+" • Simulated success";$("history").prepend(li);$("receipt").textContent="Simulated payment successful. Remove your hand and verify again for the next payment.";refresh();};setInterval(refresh,500);refresh();
