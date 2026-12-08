@@ -1,7 +1,7 @@
 // Conservative classroom-demo matcher, not calibrated biometric authentication.
 const N=80, VERSION=8;
 const reject=reason=>({ok:false,reason,tex:0,geo:Infinity});
-function valid(s){return s?.version===VERSION&&[1,-1].includes(s.orientation)&&Array.isArray(s.texture)&&s.texture.length===N*N&&s.texture.every(x=>Number.isFinite(x)&&Math.abs(x)<=96)&&Array.isArray(s.geometry)&&s.geometry.length===19&&s.geometry.every(x=>Number.isFinite(x)&&x>0&&x<3);}
+function valid(s){return [VERSION,9].includes(s?.version)&&[1,-1].includes(s.orientation)&&Array.isArray(s.texture)&&s.texture.length===N*N&&s.texture.every(x=>Number.isFinite(x)&&Math.abs(x)<=96)&&Array.isArray(s.geometry)&&s.geometry.length===19&&s.geometry.every(x=>Number.isFinite(x)&&x>0&&x<3);}
 function correlation(a,b,transform,x0,y0,x1,y1){
  let dot=0,aa=0,bb=0,count=0;
  const {dx,dy,c,s}=transform;
@@ -57,6 +57,7 @@ function robustAlign(a,b){
 }
 export function compare(a,b){
  if(!valid(a)||!valid(b))return reject("Saved or live sample is invalid; check enrollment");
+ if(a.version!==b.version)return reject("Capture format changed: re-enroll one improved sample after repeatability passes");
  if(a.orientation!==b.orientation)return reject("Different hand orientation — use the enrolled hand, palm facing camera");
  const geo=Math.sqrt(a.geometry.reduce((sum,v,i)=>sum+Math.log(v/b.geometry[i])**2,0)/19);
  if(!Number.isFinite(geo)||geo>.16)return {ok:false,reason:"Hand geometry differs — hold the same hand flat",tex:0,geo};
