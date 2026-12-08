@@ -1,4 +1,4 @@
-import {compare,verifyScan} from './matcher.js?v=10';
+import {compare,verifyScan} from './matcher.js?v=11';
 import {compositeGray,lineContrast} from './capture-quality.js?v=8';
 // Adapted from the original PalmPay prototype. All biometric processing stays local.
 const $=id=>document.getElementById(id);
@@ -37,7 +37,7 @@ async function landmarks(w,h,t){
  handCount=best<0?0:1;if(best<0)return null;
  const pts=[];for(let k=0;k<21;k++){if(at(7+k*3,best)<.45){quality="Some YOLO keypoints are uncertain";return null;}pts.push([(at(5+3*k,best)-dx)/sc,(at(6+3*k,best)-dy)/sc]);}return pts;
 }
-function draw(pts,w,h){if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;}ctx.clearRect(0,0,w,h);if(!pts)return;ctx.strokeStyle="#65e6b4";ctx.lineWidth=2;for(const [a,b] of edges){ctx.beginPath();ctx.moveTo(...pts[a]);ctx.lineTo(...pts[b]);ctx.stroke();}ctx.fillStyle="#d7ffef";for(const p of pts){ctx.beginPath();ctx.arc(p[0],p[1],3,0,Math.PI*2);ctx.fill();}}
+function draw(pts,w,h){if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;}ctx.clearRect(0,0,w,h);if(!pts)return;ctx.strokeStyle="#65e6b4";ctx.lineWidth=Math.max(3,w/360);ctx.lineCap="round";ctx.lineJoin="round";for(const [a,b] of edges){ctx.beginPath();ctx.moveTo(...pts[a]);ctx.lineTo(...pts[b]);ctx.stroke();}ctx.fillStyle="#d7ffef";for(const p of pts){ctx.beginPath();ctx.arc(p[0],p[1],Math.max(4,w/250),0,Math.PI*2);ctx.fill();}}
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],len=a=>Math.hypot(...a);
 const SIDE=80, TEMPLATE_VERSION=9;
 function textureFeatures(gray){
@@ -83,6 +83,7 @@ function descriptor(p,w,h){
 }
 export {compare,verifyScan};
 export function isOpen(){return !!stream;}
+export function isTracking(){return !!stream&&trackingReady;}
 export function stopCamera(){generation++;starting=false;trackingReady=false;modelLoading=null;if(pending){clearTimeout(pending.timer);pending.reject(Error("Scan canceled"));pending=null;}stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,80,80);rc.clearRect(0,0,roi.width,roi.height);fctx.clearRect(0,0,frame.width,frame.height);$("tracking").textContent="Camera off";$("engine").disabled=false;$("weights").disabled=false;$("cameraFacing").disabled=false;}
 export async function startCamera(){
  if(stream&&stream.getVideoTracks().some(t=>t.readyState==='live'))return;
@@ -102,11 +103,11 @@ export async function startCamera(){
   starting=false;$("tracking").textContent="Camera preview active — ready to verify";
  }catch(e){if(id===generation){stopCamera();const hints={NotAllowedError:"Camera permission denied. Allow camera access using the browser address-bar permissions.",NotReadableError:"Camera is busy or unavailable. Close other camera apps and retry.",NotFoundError:"No camera found. Connect or enable a camera."};$("tracking").textContent=hints[e.name]||"Camera error: "+e.message;throw Error($("tracking").textContent);}throw e;}
 }
-async function ensureTracking(){
+export async function ensureTracking(){
  if(trackingReady)return;
  if(modelLoading)return modelLoading;
  const id=generation;$("tracking").textContent="Camera active — loading recognition model…";
- const task=(async()=>{try{await loadEngine();if(id!==generation||!stream)throw Error("Camera canceled");trackingReady=true;requestAnimationFrame(t=>loop(t,id));}
+ const task=(async()=>{try{await loadEngine();if(id!==generation||!stream)throw Error("Camera canceled");trackingReady=true;$("tracking").textContent="Landmark model loaded — show one open palm";requestAnimationFrame(t=>loop(t,id));}
  catch(e){if(id===generation)$("tracking").textContent="Camera works; recognition model failed to load: "+e.message;throw Error("Recognition model unavailable: "+e.message);}
  finally{if(id===generation)modelLoading=null;}})();
  modelLoading=task;return task;
@@ -130,7 +131,7 @@ if(pending){if(performance.now()-pending.started>35000){const p=pending;pending=
  }else $("tracking").textContent="Improving palm detail — hold still ("+p.burst.length+"/3 temporary frames)";
 }}
 
-}catch(e){if(id===generation){if(pending){clearTimeout(pending.timer);pending.reject(e);pending=null;}stopCamera();$("tracking").textContent="Tracking error: "+e.message;}}finally{busy=false;}}
+}catch(e){if(id===generation){if(pending){clearTimeout(pending.timer);pending.reject(e);pending=null;}trackingReady=false;ctx.clearRect(0,0,overlay.width,overlay.height);$("tracking").textContent="Tracking error: "+e.message+" — click Retry landmarks";}}finally{busy=false;}}
 if(id===generation&&stream)requestAnimationFrame(t=>loop(t,id));}
 export async function scanOnce(count=1){if(![1,2].includes(count))throw Error("Invalid scan mode");await startCamera();await ensureTracking();if(pending)throw Error("A scan is already running");return new Promise((resolve,reject)=>{const p={resolve,reject,started:performance.now(),count,samples:[],timer:null,previous:null,stable:0,burst:[]};pending=p;p.timer=setTimeout(()=>{if(pending===p){pending=null;reject(Error('Scan timed out: '+$("tracking").textContent));}},35000);$("tracking").textContent=count===1?"Waiting for one clear palm sample…":"Checking live palm against saved sample…";});}
 window.addEventListener("pagehide",stopCamera);
