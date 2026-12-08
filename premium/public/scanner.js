@@ -1,5 +1,5 @@
-import {compare,verifyScan} from './matcher.js?v=11';
-import {compositeGray,lineContrast} from './capture-quality.js?v=8';
+import {compare,verifyScan} from './matcher.js?v=12';
+import {compositeGray,lineContrast,blurGray} from './capture-quality.js?v=8';
 // Adapted from the original PalmPay prototype. All biometric processing stays local.
 const $=id=>document.getElementById(id);
 const video=$("video"),overlay=$("overlay"),ctx=overlay.getContext("2d");
@@ -74,7 +74,7 @@ function descriptor(p,w,h){
  const mean=gray.reduce((x,y)=>x+y,0)/gray.length;
  if(mean<35||mean>225)return fail("Improve lighting; avoid glare");
  let energy=0,count=0;for(let y=4;y<SIDE-4;y++)for(let x=4;x<SIDE-4;x++){const i=y*SIDE+x;energy+=(gray[i-1]+gray[i+1]+gray[i-SIDE]+gray[i+SIDE]-4*gray[i])**2;count++;}
- if(energy/count<12)return fail("Palm lines are blurred: hold steady and move closer");
+ if(energy/count<12)return fail("Palm lines are blurred: hold steady and move closer (focus "+Math.round(energy/count)+"; minimum 12)");
  // Texture is extracted only after combining the temporary frames.
  // Use relative skeletal segment lengths rather than raw fingertip positions.
  const bones=[[0,5],[0,9],[0,13],[0,17],[5,9],[9,13],[13,17],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],[17,18],[18,19],[19,20]];
@@ -112,27 +112,69 @@ export async function ensureTracking(){
  finally{if(id===generation)modelLoading=null;}})();
  modelLoading=task;return task;
 }
-async function loop(t,id){if(id!==generation||!stream||!trackingReady)return;if(!busy&&t-last>160&&video.readyState>=2){busy=true;last=t;try{const w=video.videoWidth,h=video.videoHeight;if(!w||!h){requestAnimationFrame(v=>loop(v,id));return;}if(frame.width!==w||frame.height!==h){frame.width=w;frame.height=h;}fctx.drawImage(video,0,0,w,h);quality="Waiting for landmarks";const pts=await landmarks(w,h,t);if(id!==generation)return;draw(pts,w,h);let sample=null;if(pending&&pts){const prev=pending.previous;pending.previous=pts.map(p=>p.slice());const scale=Math.max(1,len(sub(pts[5],pts[17])));const motion=prev?Math.sqrt(pts.reduce((sum,p,i)=>sum+len(sub(p,prev[i]))**2,0)/21)/scale:Infinity;if(motion>.065){pending.stable=0;pending.burst=[];}else pending.stable++;if(pending.stable>=1&&performance.now()-pending.started>=800){sample=descriptor(pts,w,h);}else quality='Hold still briefly for a clear capture';}else if(pending){pending.previous=null;pending.stable=0;pending.burst=[];}
-$("tracking").textContent=pts?"21 landmarks · "+(sample?"Clear sample captured":pending?quality:"Ready to scan"):handCount>1?"Show exactly one hand":"Show one open palm";
-if(pending){if(performance.now()-pending.started>35000){const p=pending;pending=null;clearTimeout(p.timer);p.reject(Error("Scan timed out. "+$("tracking").textContent));}else if(sample){const p=pending;const prior=p.burst.at(-1);
- if(prior&&(prior.orientation!==sample.orientation||sample.time-prior.time>900))p.burst=[];
+function completeCapture(p,base,gray,frameCount){
+ const contrast=lineContrast(gray);
+ if(contrast<2){p.lastIssue="Palm-line contrast "+contrast.toFixed(2)+" is too low (minimum 2). Improve diffuse lighting or camera focus.";return false;}
+ const {gray:discard,...fields}=base;
+ const sample={...fields,version:p.version,texture:textureFeatures(gray),diagnostics:{...base.diagnostics,lineContrast:Number(contrast.toFixed(2)),compositeFrames:frameCount}};
+ p.samples.push(sample);p.burst=[];p.best=null;p.firstAt=0;
+ if(p.samples.length===p.count){pending=null;clearTimeout(p.timer);$("tracking").textContent="Live palm captured — comparing";p.resolve(p.count===1?p.samples[0]:p.samples);}
+ else $("tracking").textContent="First capture complete — keep the same palm in view";
+ return true;
+}
+function captureStep(p,pts,w,h){
+ if(!pts){p.lastIssue=handCount>1?"Show exactly one hand":"No hand landmarks detected";p.burst=[];p.best=null;p.firstAt=0;return;}
+ const sample=descriptor(pts,w,h);
+ if(!sample){p.lastIssue=quality;p.burst=[];p.best=null;p.firstAt=0;return;}
+ if(p.version===8){if(!completeCapture(p,sample,sample.gray,1))$("tracking").textContent=p.lastIssue;return;}
+ // Slow inference may take more than 900 ms between frames. Do not discard
+ // a valid capture just because the browser is slow.
+ const prev=p.burst.at(-1);
+ if(prev&&(sample.orientation!==prev.orientation||sample.time-prev.time>8000)){p.burst=[];p.best=null;p.firstAt=0;}
+ if(!p.firstAt)p.firstAt=sample.time;
+ if(!p.best||sample.captureQuality>p.best.captureQuality)p.best=sample;
  if(!p.burst.length||sample.time-p.burst.at(-1).time>=140)p.burst.push(sample);
- if(p.burst.length===3){
-  const combined=compositeGray(p.burst.map(f=>f.gray)),contrast=lineContrast(combined),middle=p.burst[1];
-  p.burst=[];
-  if(contrast<2.0){quality="Palm lines have too little usable contrast. Add diffuse light in front of you or try another camera."; $("tracking").textContent=quality;}
-  else{
-   const {gray,...base}=middle;
-   const result={...base,texture:textureFeatures(combined),diagnostics:{...base.diagnostics,lineContrast:Number(contrast.toFixed(2)),compositeFrames:3}};
-   p.samples.push(result);
-   if(p.samples.length===p.count){pending=null;clearTimeout(p.timer);$("tracking").textContent="One composite palm sample captured";p.resolve(p.count===1?p.samples[0]:p.samples);}
-   else $("tracking").textContent="First temporary capture complete; checking repeatability";
-  }
- }else $("tracking").textContent="Improving palm detail — hold still ("+p.burst.length+"/3 temporary frames)";
-}}
-
-}catch(e){if(id===generation){if(pending){clearTimeout(pending.timer);pending.reject(e);pending=null;}trackingReady=false;ctx.clearRect(0,0,overlay.width,overlay.height);$("tracking").textContent="Tracking error: "+e.message+" — click Retry landmarks";}}finally{busy=false;}}
-if(id===generation&&stream)requestAnimationFrame(t=>loop(t,id));}
-export async function scanOnce(count=1){if(![1,2].includes(count))throw Error("Invalid scan mode");await startCamera();await ensureTracking();if(pending)throw Error("A scan is already running");return new Promise((resolve,reject)=>{const p={resolve,reject,started:performance.now(),count,samples:[],timer:null,previous:null,stable:0,burst:[]};pending=p;p.timer=setTimeout(()=>{if(pending===p){pending=null;reject(Error('Scan timed out: '+$("tracking").textContent));}},35000);$("tracking").textContent=count===1?"Waiting for one clear palm sample…":"Checking live palm against saved sample…";});}
+ p.lastIssue="Valid palm frames "+p.burst.length+"/3";
+ if(p.burst.length>=3){
+  const three=p.burst.slice(0,3),combined=compositeGray(three.map(f=>f.gray));
+  if(completeCapture(p,three[1],combined,3))return;
+  // A blurred composite can result from small motions; compare the clearest
+  // individual frame using the same denoising filter and quality gate.
+  const best=p.best;
+  if(best&&completeCapture(p,best,blurGray(best.gray),1))return;
+  p.burst=[];p.best=null;p.firstAt=0;
+ }else if(sample.time-p.firstAt>=2500&&p.best){
+  if(completeCapture(p,p.best,blurGray(p.best.gray),1))return;
+ }
+ $("tracking").textContent="21 landmarks · "+p.lastIssue;
+}
+async function loop(t,id){
+ if(id!==generation||!stream||!trackingReady)return;
+ if(!busy&&t-last>160&&video.readyState>=2){
+  busy=true;last=t;
+  try{
+   const w=video.videoWidth,h=video.videoHeight;
+   if(w&&h){
+    if(frame.width!==w||frame.height!==h){frame.width=w;frame.height=h;}
+    fctx.drawImage(video,0,0,w,h);quality="Waiting for landmarks";
+    const pts=await landmarks(w,h,t);if(id!==generation)return;
+    draw(pts,w,h);
+    $("tracking").textContent=pts?"21 landmarks · Ready to scan":handCount>1?"Show exactly one hand":"Show one open palm";
+    if(pending){const p=pending;captureStep(p,pts,w,h);if(pending===p)$("tracking").textContent=(pts?"21 landmarks · ":"")+p.lastIssue;}
+   }
+  }catch(e){if(id===generation){if(pending){clearTimeout(pending.timer);pending.reject(e);pending=null;}trackingReady=false;ctx.clearRect(0,0,overlay.width,overlay.height);$("tracking").textContent="Tracking error: "+e.message+" — click Retry landmarks";}}
+  finally{busy=false;}
+ }
+ if(id===generation&&stream&&trackingReady)requestAnimationFrame(t=>loop(t,id));
+}
+export async function scanOnce(count=1,version=9){
+ if(![1,2].includes(count)||![8,9].includes(version))throw Error("Invalid scan mode");
+ await startCamera();await ensureTracking();if(pending)throw Error("A scan is already running");
+ return new Promise((resolve,reject)=>{
+  const p={resolve,reject,count,version,samples:[],timer:null,burst:[],best:null,firstAt:0,lastIssue:"Waiting for one open palm"};
+  pending=p;p.timer=setTimeout(()=>{if(pending===p){pending=null;const reason="Capture timed out: "+p.lastIssue;$("tracking").textContent=reason;reject(Error(reason));}},35000);
+  $("tracking").textContent="Waiting for one clear palm sample…";
+ });
+}
 window.addEventListener("pagehide",stopCamera);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCamera();});
