@@ -1,7 +1,7 @@
 // Conservative classroom-demo matcher, not calibrated biometric authentication.
 const N=80, VERSION=8;
 const reject=reason=>({ok:false,reason,tex:0,geo:Infinity});
-function valid(s){return [VERSION,9].includes(s?.version)&&[1,-1].includes(s.orientation)&&Array.isArray(s.texture)&&s.texture.length===N*N&&s.texture.every(x=>Number.isFinite(x)&&Math.abs(x)<=96)&&Array.isArray(s.geometry)&&s.geometry.length===19&&s.geometry.every(x=>Number.isFinite(x)&&x>0&&x<3);}
+function valid(s){return [VERSION,9,10].includes(s?.version)&&[1,-1].includes(s.orientation)&&Array.isArray(s.texture)&&s.texture.length===N*N&&s.texture.every(x=>Number.isFinite(x)&&Math.abs(x)<=96)&&Array.isArray(s.geometry)&&s.geometry.length===19&&s.geometry.every(x=>Number.isFinite(x)&&x>0&&x<3);}
 function correlation(a,b,transform,x0,y0,x1,y1){
  let dot=0,aa=0,bb=0,count=0;
  const {dx,dy,c,s}=transform;
@@ -31,6 +31,20 @@ function align(a,b){
  return best;
 }
 export function validTemplate(s){return valid(s);}
+// Multiscale palm-line descriptor: remove broad lighting variation and retain
+// local crease structure. This is an experimental descriptor, not a trained model.
+export function lineFeatures(gray){
+ if(gray.length!==N*N||Array.from(gray).some(v=>!Number.isFinite(v)))throw Error('Invalid palm crop');
+ const integral=new Float64Array((N+1)*(N+1)),stride=N+1;
+ for(let y=0;y<N;y++){let row=0;for(let x=0;x<N;x++){row+=gray[y*N+x];integral[(y+1)*stride+x+1]=integral[y*stride+x+1]+row;}}
+ const mean=(x,y,r)=>{const x0=Math.max(0,x-r),y0=Math.max(0,y-r),x1=Math.min(N,x+r+1),y1=Math.min(N,y+r+1);return (integral[y1*stride+x1]-integral[y0*stride+x1]-integral[y1*stride+x0]+integral[y0*stride+x0])/((x1-x0)*(y1-y0));};
+ const signal=new Float64Array(N*N);let sum=0,sq=0,n=0;
+ for(let y=3;y<N-3;y++)for(let x=3;x<N-3;x++){const v=mean(x,y,1)-.55*mean(x,y,4)-.45*mean(x,y,8);signal[y*N+x]=v;if(x>=10&&x<70&&y>=10&&y<70){sum+=v;sq+=v*v;n++;}}
+ const mu=sum/n,sd=Math.sqrt(Math.max(0,sq/n-mu*mu));
+ if(sd<1.5)throw Error('Palm crease detail is too weak for reliable comparison');
+ return Array.from(signal,(v,i)=>{const x=i%N,y=Math.floor(i/N);return x<3||x>=N-3||y<3||y>=N-3?0:Math.round(Math.max(-96,Math.min(96,(v-mu)/sd*30)));});
+}
+
 // Local coarse-to-fine palm-line matcher. Experimental thresholds, not calibrated biometric security.
 function smooth(texture){
  const horizontal=new Float32Array(N*N),out=new Float32Array(N*N),weights=[1,4,6,4,1];
