@@ -1,4 +1,4 @@
-import {compare,verifyScan} from './matcher.js?v=12';
+import {compare,verifyScan,lineFeatures} from './matcher.js?v=16';
 import {compositeGray,lineContrast,blurGray} from './capture-quality.js?v=8';
 // Adapted from the original PalmPay prototype. All biometric processing stays local.
 const $=id=>document.getElementById(id);
@@ -116,7 +116,8 @@ function completeCapture(p,base,gray,frameCount){
  const contrast=lineContrast(gray);
  if(contrast<2){p.lastIssue="Palm-line contrast "+contrast.toFixed(2)+" is too low (minimum 2). Improve diffuse lighting or camera focus.";return false;}
  const {gray:discard,...fields}=base;
- const sample={...fields,version:p.version,texture:textureFeatures(gray),diagnostics:{...base.diagnostics,lineContrast:Number(contrast.toFixed(2)),compositeFrames:frameCount}};
+ let texture;try{texture=p.version===10?lineFeatures(gray):textureFeatures(gray);}catch(e){p.lastIssue=e.message;return false;}
+ const sample={...fields,version:p.version,texture,diagnostics:{...base.diagnostics,lineContrast:Number(contrast.toFixed(2)),compositeFrames:frameCount}};
  p.samples.push(sample);p.burst=[];p.best=null;p.firstAt=0;
  if(p.samples.length===p.count){pending=null;clearTimeout(p.timer);$("tracking").textContent="Live palm captured — comparing";p.resolve(p.count===1?p.samples[0]:p.samples);}
  else $("tracking").textContent="First capture complete — keep the same palm in view";
@@ -126,6 +127,15 @@ function captureStep(p,pts,w,h){
  if(!pts){p.lastIssue=handCount>1?"Show exactly one hand":"No hand landmarks detected";p.burst=[];p.best=null;p.firstAt=0;return;}
  const sample=descriptor(pts,w,h);
  if(!sample){p.lastIssue=quality;p.burst=[];p.best=null;p.firstAt=0;return;}
+ if(p.version===10){
+  // Select the sharpest single aligned frame, rather than blending moving palm creases.
+  if(p.samples.length&&sample.time-p.samples.at(-1).time<850){p.lastIssue='Preparing separate confirmation capture';return;}
+  if(!p.firstAt)p.firstAt=sample.time;
+  if(!p.best||sample.captureQuality>p.best.captureQuality)p.best=sample;
+  p.lastIssue='Selecting sharp palm-line frame';
+  if(sample.time-p.firstAt>=650&&p.best){const best=p.best;if(!completeCapture(p,best,best.gray,1)){p.best=null;p.firstAt=0;}}
+  return;
+ }
  if(p.version===8){if(!completeCapture(p,sample,sample.gray,1))$("tracking").textContent=p.lastIssue;return;}
  // Slow inference may take more than 900 ms between frames. Do not discard
  // a valid capture just because the browser is slow.
@@ -167,8 +177,8 @@ async function loop(t,id){
  }
  if(id===generation&&stream&&trackingReady)requestAnimationFrame(t=>loop(t,id));
 }
-export async function scanOnce(count=1,version=9){
- if(![1,2].includes(count)||![8,9].includes(version))throw Error("Invalid scan mode");
+export async function scanOnce(count=1,version=10){
+ if(![1,2].includes(count)||![8,9,10].includes(version))throw Error("Invalid scan mode");
  await startCamera();await ensureTracking();if(pending)throw Error("A scan is already running");
  return new Promise((resolve,reject)=>{
   const p={resolve,reject,count,version,samples:[],timer:null,burst:[],best:null,firstAt:0,lastIssue:"Waiting for one open palm"};
