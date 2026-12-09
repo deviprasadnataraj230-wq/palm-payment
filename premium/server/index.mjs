@@ -33,8 +33,17 @@ app.get('/api/me',auth,(req,res)=>res.json({user:publicUser(req.user)}));
 app.patch('/api/profile',auth,async(req,res)=>{const n=req.body?.displayName;if(typeof n!=='string'||!n.trim()||n.trim().length>64)return res.status(400).json({error:'Display name must contain 1–64 characters'});const {rows}=await pool.query('UPDATE pp_users SET display_name=$1 WHERE id=$2 RETURNING *',[n.trim(),req.user.id]);res.json({user:publicUser(rows[0])})});
 app.get('/api/dashboard',auth,async(req,res)=>{const {rows:[stats]}=await pool.query('SELECT count(*)::int AS count,coalesce(sum(amount),0)::int AS spent FROM pp_transactions WHERE user_id=$1',[req.user.id]);const {rows:[scans]}=await pool.query('SELECT count(*)::int AS attempts,count(*) FILTER(WHERE accepted)::int AS accepted FROM pp_verifications WHERE user_id=$1',[req.user.id]);res.json({user:publicUser(req.user),stats,scans})});
 app.get('/api/transactions',auth,async(req,res)=>{const page=Math.max(1,Math.min(10000,parseInt(req.query.page,10)||1));const term=typeof req.query.q==='string'?req.query.q.slice(0,80):'';const {rows}=await pool.query("SELECT id,amount,merchant,created_at FROM pp_transactions WHERE user_id=$1 AND merchant ILIKE '%'||$2||'%' ORDER BY created_at DESC,id DESC LIMIT 21 OFFSET $3",[req.user.id,term,(page-1)*20]);res.json({items:rows.slice(0,20),hasMore:rows.length>20,page})});
-app.post('/api/enrollment',auth,async(req,res)=>{if(req.body?.enrolled!==true)return res.status(400).json({error:'Enrollment confirmation required'});await pool.query('UPDATE pp_users SET enrolled=true WHERE id=$1',[req.user.id]);await pool.query('UPDATE pp_verifications SET used_at=now() WHERE user_id=$1 AND used_at IS NULL',[req.user.id]);res.json({ok:true})});
-app.delete('/api/enrollment',auth,async(req,res)=>{await pool.query('UPDATE pp_users SET enrolled=false WHERE id=$1',[req.user.id]);await pool.query('UPDATE pp_verifications SET used_at=now() WHERE user_id=$1 AND used_at IS NULL',[req.user.id]);res.json({ok:true})});
+async function setEnrollment(req,res,enrolled){
+ const c=await pool.connect();try{
+  await c.query('BEGIN');
+  const {rows}=await c.query('UPDATE pp_users SET enrolled=$1 WHERE id=$2 RETURNING enrolled',[enrolled,req.user.id]);
+  if(!rows.length){await c.query('ROLLBACK');return res.status(404).json({error:'Account not found'});}
+  await c.query('UPDATE pp_verifications SET used_at=now() WHERE user_id=$1 AND used_at IS NULL',[req.user.id]);
+  await c.query('COMMIT');res.json({ok:true,enrolled:rows[0].enrolled});
+ }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+}
+app.post('/api/enrollment',auth,async(req,res)=>{if(req.body?.enrolled!==true)return res.status(400).json({error:'Enrollment confirmation required'});await setEnrollment(req,res,true);});
+app.delete('/api/enrollment',auth,async(req,res)=>{await setEnrollment(req,res,false);});
 // Browser reports experimental match; this is NOT a trusted identity proof.
 // The password-authenticated session is the real authorization boundary for virtual credits.
 app.delete('/api/verification',auth,async(req,res)=>{const c=await pool.connect();try{await c.query('BEGIN');await c.query('SELECT id FROM pp_users WHERE id=$1 FOR UPDATE',[req.user.id]);await c.query('UPDATE pp_verifications SET used_at=now() WHERE session_hash=$1 AND used_at IS NULL',[req.sessionHash]);await c.query('COMMIT');res.json({ok:true})}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}});
