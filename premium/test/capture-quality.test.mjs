@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {compositeGray,lineContrast} from '../public/capture-quality.js';
+test('uniform image has no palm-line contrast',()=>assert(lineContrast(compositeGray(Array.from({length:3},()=>Array(6400).fill(80))))<.001));
+test('composite rejects single-frame transient noise',()=>{const base=Array.from({length:6400},(_,i)=>80+20*Math.sin((i%80)*.5));const spike=base.map((v,i)=>i===3240?v+80:v);const result=compositeGray([base,spike,base]);const clean=compositeGray([base,base,base]);assert(Math.abs(result[3240]-clean[3240])<.1);assert(lineContrast(result)>2);});
