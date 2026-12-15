@@ -54,7 +54,7 @@ function refreshMode(){
  if(!username||!enrolled)selector.value="recognition";
  selector.disabled=!username||!enrolled||!!task||starting||authBusy;
  selector.parentElement.dataset.mode=chosenDemo()?"demo":"recognition";
- $("modeExplanation").textContent=chosenDemo()?"Prototype · Virtual credits · No biometric match required.":"Experimental biometric match required before virtual payment.";
+ $("modeExplanation").textContent=chosenDemo()?"Prototype · Virtual credits · Simulated verification.":"Experimental biometric match required before virtual payment.";
  if(!task&&!starting)$("verify").textContent="Scan & Pay";
 }
 $("paymentMode").onchange=refresh;
