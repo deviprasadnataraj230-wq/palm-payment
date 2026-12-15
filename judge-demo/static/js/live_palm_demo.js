@@ -119,7 +119,7 @@ async function landmarks(w,h,t){
 }
 function draw(pts,w,h){if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;}ctx.clearRect(0,0,w,h);if(!pts)return;ctx.strokeStyle="#65e6b4";ctx.lineWidth=2;for(const [a,b] of edges){ctx.beginPath();ctx.moveTo(...pts[a]);ctx.lineTo(...pts[b]);ctx.stroke();}ctx.fillStyle="#d7ffef";for(const p of pts){ctx.beginPath();ctx.arc(p[0],p[1],3,0,Math.PI*2);ctx.fill();}}
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],len=a=>Math.hypot(...a);
-const SIDE=80, TEMPLATE_VERSION=8, CAPTURE_FRAMES=3, MIN_FRAMES=2, MIN_TEXTURE=.60, MAX_GEOMETRY=.19;
+const SIDE=80, TEMPLATE_VERSION=8, CAPTURE_FRAMES=2, MIN_FRAMES=2, MIN_TEXTURE=.60, MAX_GEOMETRY=.19;
 function textureFeatures(gray){
  const n=SIDE,stride=n+1,features=new Array(n*n).fill(0);
  // Integral images give the same local 7x7 normalization with less per-frame work.
@@ -207,12 +207,12 @@ function representative(samples){
 }
 function verifyFrames(samples,template){
  const scores=samples.map(s=>compare(s,template)),passes=scores.filter(r=>r.ok).length;
- return {ok:samples.length>=MIN_FRAMES&&samples.length<=CAPTURE_FRAMES&&samples.every(s=>s.orientation===template.orientation)&&passes>=2,passes,scores};
+ return {ok:samples.length===CAPTURE_FRAMES&&samples.every(s=>s.orientation===template.orientation)&&passes===CAPTURE_FRAMES,passes,scores};
 }
 async function collect(){if(!task||starting||(task.type==="verify"&&!separated))return;const now=performance.now();if(!latest){if(handCount>1||(handCount===0&&task.samples.length&&now-task.last>1000)){task.samples=[];scanCount=0;}msg("Captured "+task.samples.length+"/"+(task.target||MIN_FRAMES)+" usable frames. "+$("tracking").textContent);return;}if(task.samples.length&&latest.orientation!==task.samples[0].orientation){task.samples=[];scanCount=0;}if(now-task.last<180||latest.seq===task.lastSeq)return;task.last=now;task.lastSeq=latest.seq;task.samples.push(latest);scanCount=task.samples.length;msg((task.type==="enroll"?"Enrolling":"Verifying")+"… "+task.samples.length+"/"+(task.target||MIN_FRAMES)+" usable frames — hold steady");
 if(task.samples.length<MIN_FRAMES)return;
  const precheck=task.type==="enroll"?{chosen:representative(task.samples)}:verifyFrames(task.samples,enrolled[0]);
- if(task.samples.length<CAPTURE_FRAMES&&(task.type==="enroll"?!precheck.chosen:precheck.passes===1)){task.target=CAPTURE_FRAMES;msg("One more clear frame needed — keep the same palm steady.");refresh();return;}
+
  const t=task;task=null;
 if(t.type==="enroll"){const chosen=precheck.chosen;if(!chosen){scanPhase="Enrollment capture inconsistent";storageMessage="No template saved. Hold one palm steady and retry enrollment.";msg(storageMessage);scanCount=0;refresh();return;}enrolled=[chosen];enrolledEngine=$("engine").value;requireSeparateScan();authBusy=true;scanPhase="Saving encrypted palm sample";storageMessage="Writing sample to local browser storage…";refresh();try{await saveAccount();scanPhase="Enrollment saved — verify separately";storageMessage="Saved successfully. Your sample will load on your next login.";msg("Palm sample saved for "+username+". Remove your hand, enter the amount, then select Scan and pay.");}catch(e){enrolled=null;enrolledEngine=null;scanPhase="Save failed";storageMessage="Save failed: "+e.message;msg("Could not save sample: "+e.message);}finally{authBusy=false;}}
  else{const result=precheck;const metric=r=>Math.max(0,r.tex).toFixed(2)+"/"+(Number.isFinite(r.geo)?r.geo.toFixed(2):"—");$("matchDetails").textContent=(result.ok?"Match accepted":"Match rejected")+" • "+result.passes+"/"+t.samples.length+" frames matched • texture / geometry: "+result.scores.map(metric).join(", ")+" (experimental scores, not accuracy percentages)";requireSeparateScan();if(result.ok){await completePayment(t.amount);}else{scanPhase="Match rejected — payment blocked";msg("No virtual credits deducted. Use the original palm, similar lighting and a steady open hand, then retry.");$("receipt").textContent="Payment blocked. "+result.passes+"/"+t.samples.length+" frames matched. Balance unchanged.";}}refresh();}
