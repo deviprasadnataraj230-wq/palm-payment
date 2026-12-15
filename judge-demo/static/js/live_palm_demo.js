@@ -28,12 +28,12 @@ async function saveAccount(){
  const rec={v:1,salt:accountRecord.salt,iv:b64(iv),data:b64(sealed)};
  const serialized=JSON.stringify(rec);localStorage.setItem(storeKey(username),serialized);if(localStorage.getItem(storeKey(username))!==serialized)throw Error("Browser storage read-back failed");accountRecord=rec;
 }
-function drawHistory(){const items=historyRecords.map(t=>{const li=document.createElement("li");li.textContent=t;return li;});if(!items.length){const li=document.createElement("li");li.textContent="No transactions.";items.push(li);}$("history").replaceChildren(...items);}
+function drawHistory(){const items=historyRecords.map(t=>{const li=document.createElement("li");li.textContent=t.replace(/ • (?:Prototype|Demo) payment \(biometric (?:match|mismatch)\)$/," • Prototype payment · Identity not verified");return li;});if(!items.length){const li=document.createElement("li");li.textContent="No transactions.";items.push(li);}$("history").replaceChildren(...items);}
 function readAmount(){const raw=$("amount").value.trim(),a=Number(raw),n=Math.round(a*100);return raw&&Number.isFinite(a)&&Number.isSafeInteger(n)&&n>=100&&n<=balance&&Math.abs(a*100-n)<1e-5?n:null;}
 function refresh(){
  $("workspace").hidden=!username;$("paymentPanel").hidden=!username||!enrolled;
  const amount=readAmount();$("amount").disabled=!username||!enrolled||!!task||authBusy;
- $("amountPreview").textContent=task?.type==="verify"?"Authorized amount: "+money(task.amount):amount===null?"Enter a valid amount within your virtual balance.":"Amount to deduct on match: "+money(amount);
+ $("amountPreview").textContent=task?.type==="verify"?"Authorized amount: "+money(task.amount):amount===null?"Enter a valid amount within your virtual balance.":(chosenDemo()?"Amount to deduct after scan: ":"Amount to deduct on match: ")+money(amount);
 const ready=!!username&&!!stream&&!task&&!authBusy;
 $("start").disabled=!username||!!stream||starting||authBusy;$("start").textContent=enrolled?"Start live camera":"Start camera & enroll palm";$("scanPhase").textContent=task?(task.type==="enroll"?"Capturing enrollment":starting?"Starting camera":!separated?"Waiting for hand removal":"Capturing verification"):scanPhase;$("scanProgress").max=task?(task.target||MIN_FRAMES):Math.max(MIN_FRAMES,scanCount);$("scanProgress").value=task?task.samples.length:scanCount;$("captureFeedback").textContent=task?(starting?"Opening camera…":task.type==="verify"&&!separated?"Remove hand, then show it again when prompted.":task.samples.length+"/"+(task.target||MIN_FRAMES)+" usable frames • "+(latest?"Hold steady for the next frame.":quality)+" • "+Math.max(0,Math.ceil((35000-(performance.now()-task.start))/1000))+"s remaining"):"Capture: "+scanPhase;$("saveState").textContent=storageMessage||(enrolled?"Saved palm sample available for this account.":"No palm sample saved.");$("cancelScan").disabled=!task||authBusy;$("stop").disabled=(!stream&&!starting)||authBusy;
 $("enroll").disabled=!ready||!!enrolled;$("verify").disabled=!username||!enrolled||authBusy||starting||!!task||amount===null;
@@ -54,7 +54,7 @@ function refreshMode(){
  if(!username||!enrolled)selector.value="recognition";
  selector.disabled=!username||!enrolled||!!task||starting||authBusy;
  selector.parentElement.dataset.mode=chosenDemo()?"demo":"recognition";
- $("modeExplanation").textContent=chosenDemo()?"Virtual credits only. Payment can proceed after a failed biometric comparison; identity is not verified.":"Experimental biometric match required before virtual payment.";
+ $("modeExplanation").textContent=chosenDemo()?"Virtual credits · Identity not verified.":"Experimental biometric match required before virtual payment.";
  if(!task&&!starting)$("verify").textContent="Scan & Pay";
 }
 $("paymentMode").onchange=refresh;
