@@ -28,7 +28,7 @@ async function saveAccount(){
  const rec={v:1,salt:accountRecord.salt,iv:b64(iv),data:b64(sealed)};
  const serialized=JSON.stringify(rec);localStorage.setItem(storeKey(username),serialized);if(localStorage.getItem(storeKey(username))!==serialized)throw Error("Browser storage read-back failed");accountRecord=rec;
 }
-function drawHistory(){const items=historyRecords.map(t=>{const li=document.createElement("li");li.textContent=t.replace(/ • (?:Prototype|Demo) payment \(biometric (?:match|mismatch)\)$/," • Prototype payment");return li;});if(!items.length){const li=document.createElement("li");li.textContent="No transactions.";items.push(li);}$("history").replaceChildren(...items);}
+function drawHistory(){const items=historyRecords.map(t=>{const li=document.createElement("li");li.textContent=t.replace(/ • (?:Prototype|Demo) payment \(biometric (?:match|mismatch)\)$/," • Payment Successful (Prototype)");return li;});if(!items.length){const li=document.createElement("li");li.textContent="No transactions.";items.push(li);}$("history").replaceChildren(...items);}
 function readAmount(){const raw=$("amount").value.trim(),a=Number(raw),n=Math.round(a*100);return raw&&Number.isFinite(a)&&Number.isSafeInteger(n)&&n>=100&&n<=balance&&Math.abs(a*100-n)<1e-5?n:null;}
 function refresh(){
  $("workspace").hidden=!username;$("paymentPanel").hidden=!username||!enrolled;
