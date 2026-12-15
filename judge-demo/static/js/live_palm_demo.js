@@ -40,7 +40,7 @@ $("enroll").disabled=!ready||!!enrolled;$("verify").disabled=!username||!enrolle
  $("verify").textContent=task?.type==="verify"?"Payment scan in progress…":starting?"Starting camera…":"Scan and pay";
  $("paymentReadiness").textContent=authBusy?"Saving account state…":!username||!enrolled?"Sign in and enroll a palm first.":amount===null?"Enter an amount within your balance.":starting?"Starting the camera — allow access if prompted.":task?.type==="verify"&&!separated?"Remove your hand completely until the tracker requests a new scan.":task?.type==="verify"?"Show your enrolled palm to the camera.":!stream?"Ready: Scan and pay will open the camera.":!separated?"Ready: Scan and pay will guide you through a separate scan.":"Ready: click Scan and pay.";
 
-$("engine").disabled=!!stream||starting||!!enrolled||authBusy;$("weights").disabled=!!stream||starting||authBusy;
+$("cameraChoice").disabled=!!stream||starting||authBusy||!!task;$("engine").disabled=!!stream||starting||!!enrolled||authBusy;$("weights").disabled=!!stream||starting||authBusy;
 $("username").disabled=!!username||authBusy;$("password").disabled=!!username||authBusy;$("register").disabled=!!username||authBusy;$("login").disabled=!!username||authBusy;
 $("authForm").hidden=!!username;$("accountActions").style.display=username?"flex":"none";$("accountActions").hidden=!username;
 $("logout").disabled=authBusy;$("resetAccount").disabled=authBusy;$("clear").disabled=!username||authBusy;
@@ -79,7 +79,7 @@ function requireSeparateScan(){separated=false;absentSince=null;resetPose();}
 async function clearSample(){if(!username||authBusy||!confirm("Delete the saved palm sample for this account?"))return;const old=enrolled,oldEngine=enrolledEngine;authBusy=true;enrolled=null;enrolledEngine=null;requireSeparateScan();task=null;latest=null;refresh();try{await saveAccount();$("matchDetails").textContent="";resetLiveResult();storageMessage="Saved palm deleted.";scanCount=0;scanPhase="Enroll again";msg("Saved sample deleted. Enroll again.");}catch(e){enrolled=old;enrolledEngine=oldEngine;msg("Could not save deletion: "+e.message);}finally{authBusy=false;refresh();}}
 $("engine").onchange=()=>{$("modelBox").hidden=$("engine").value!=="yolo";requireSeparateScan();};
 $("clear").onclick=clearSample;
-function stop(){run++;starting=false;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,80,80);fctx.clearRect(0,0,frame.width,frame.height);latest=null;if(task?.type==="verify"){$("receipt").textContent="Scan stopped. Balance unchanged.";liveResult("waiting","Camera stopped","No virtual amount deducted.");}task=null;requireSeparateScan();scanCount=0;scanPhase=enrolled?"Sample saved — camera stopped":"Camera stopped";$("tracking").textContent="Camera off. Saved enrollment retained.";$("surfaceStatus").textContent="21 anatomical landmarks + up to 128 detected palm texture points.";draw(null,640,480);updatePlacement(null,false);refresh();}
+function stop(){run++;starting=false;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;$("cameraInfo").textContent="Camera stopped. Select a camera before starting again.";ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,80,80);fctx.clearRect(0,0,frame.width,frame.height);latest=null;if(task?.type==="verify"){$("receipt").textContent="Scan stopped. Balance unchanged.";liveResult("waiting","Camera stopped","No virtual amount deducted.");}task=null;requireSeparateScan();scanCount=0;scanPhase=enrolled?"Sample saved — camera stopped":"Camera stopped";$("tracking").textContent="Camera off. Saved enrollment retained.";$("surfaceStatus").textContent="21 anatomical landmarks + up to 128 detected palm texture points.";draw(null,640,480);updatePlacement(null,false);refresh();}
 $("stop").onclick=()=>{if(!authBusy)stop();};window.addEventListener("pagehide",stop);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
 async function loadEngine(){
@@ -94,14 +94,29 @@ if($("engine").value==="mp"){
  ort.env.wasm.wasmPaths="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";ort.env.wasm.numThreads=1;
  if(session)await session.release();session=await ort.InferenceSession.create(await file.arrayBuffer(),{executionProviders:["wasm"]});
 }}
+function cameraConstraints(choice){
+ const video={width:{ideal:1920},height:{ideal:1080}};
+ if(choice==="rear")video.facingMode={exact:"environment"};
+ else if(choice==="front")video.facingMode={exact:"user"};
+ return {video,audio:false};
+}
+async function configureCamera(track){
+ if(!track)return;
+ try{const caps=track.getCapabilities?.();if(caps?.focusMode?.includes("continuous"))await track.applyConstraints({advanced:[{focusMode:"continuous"}]});}catch(e){/* Optional camera feature; unsupported devices continue normally. */}
+}
+function reportCamera(track,w,h){
+ const settings=track?.getSettings?.()||{};
+ const name=settings.facingMode==="environment"?"Rear":settings.facingMode==="user"?"Front":"Selected";
+ return name+" camera • "+w+" × "+h+" actual capture"+(settings.focusMode==="continuous"?" • continuous focus":"")+".";
+}
 async function startCamera(){if(!username||starting||stream)return;starting=true;const id=++run;refresh();msg("Loading selected hand model…");try{
  await loadEngine();if(id!==run)return;
  if(!navigator.mediaDevices?.getUserMedia)throw Error("Camera requires HTTPS and a supported browser.");
- const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});
+ const s=await navigator.mediaDevices.getUserMedia(cameraConstraints($("cameraChoice").value));
  if(id!==run){s.getTracks().forEach(t=>t.stop());return;}
- stream=s;lastVideoTime=-1;video.srcObject=s;await video.play();if(id!==run)return;
+ stream=s;const track=s.getVideoTracks()[0];await configureCamera(track);if(id!==run)return;lastVideoTime=-1;video.srcObject=s;await video.play();if(id!==run)return;$("cameraInfo").textContent=reportCamera(track,video.videoWidth,video.videoHeight);
  starting=false;if(task?.type==="verify"){task.start=performance.now();task.lastSeq=frameSequence;msg(separated?"Show your enrolled palm.":"Remove your hand completely, then show the enrolled palm when prompted.");}else if(!enrolled)begin("enroll");else msg("Camera ready. Choose the virtual amount, then select Scan and pay.");refresh();requestAnimationFrame(t=>loop(t,id));
-}catch(e){if(id===run){stop();msg("Could not start: "+e.message);$("receipt").textContent="Camera could not start. No virtual credits deducted. "+e.message;refresh();}}}
+}catch(e){if(id===run){stop();msg("Could not start: "+e.message);$("cameraInfo").textContent="Camera unavailable. If this device has no requested front/rear camera, select Default camera and try again.";$("receipt").textContent="Camera could not start. No virtual credits deducted. "+e.message;refresh();}}}
 $("start").onclick=()=>startCamera();
 const yc=document.createElement("canvas");yc.width=yc.height=640;const yctx=yc.getContext("2d",{willReadFrequently:true});
 function snapshot(w,h){if(frame.width!==w||frame.height!==h){frame.width=w;frame.height=h;}fctx.drawImage(video,0,0,w,h);}
