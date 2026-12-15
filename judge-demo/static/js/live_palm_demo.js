@@ -77,7 +77,7 @@ function requireSeparateScan(){separated=false;absentSince=null;}
 async function clearSample(){if(!username||authBusy||!confirm("Delete the saved palm sample for this account?"))return;const old=enrolled,oldEngine=enrolledEngine;authBusy=true;enrolled=null;enrolledEngine=null;requireSeparateScan();task=null;latest=null;refresh();try{await saveAccount();$("matchDetails").textContent="";storageMessage="Saved palm deleted.";scanCount=0;scanPhase="Enroll again";msg("Saved sample deleted. Enroll again.");}catch(e){enrolled=old;enrolledEngine=oldEngine;msg("Could not save deletion: "+e.message);}finally{authBusy=false;refresh();}}
 $("engine").onchange=()=>{$("modelBox").hidden=$("engine").value!=="yolo";requireSeparateScan();};
 $("clear").onclick=clearSample;
-function stop(){run++;starting=false;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,80,80);fctx.clearRect(0,0,frame.width,frame.height);latest=null;if(task?.type==="verify")$("receipt").textContent="Scan stopped. Balance unchanged.";task=null;requireSeparateScan();scanCount=0;scanPhase=enrolled?"Sample saved — camera stopped":"Camera stopped";$("tracking").textContent="Camera off. Saved enrollment retained.";refresh();}
+function stop(){run++;starting=false;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,overlay.width,overlay.height);pc.clearRect(0,0,80,80);fctx.clearRect(0,0,frame.width,frame.height);latest=null;if(task?.type==="verify")$("receipt").textContent="Scan stopped. Balance unchanged.";task=null;requireSeparateScan();scanCount=0;scanPhase=enrolled?"Sample saved — camera stopped":"Camera stopped";$("tracking").textContent="Camera off. Saved enrollment retained.";$("surfaceStatus").textContent="21 anatomical landmarks + up to 128 detected palm texture points.";refresh();}
 $("stop").onclick=()=>{if(!authBusy)stop();};window.addEventListener("pagehide",stop);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
 async function loadEngine(){
@@ -157,6 +157,7 @@ function descriptor(p,w,h){
  let energy=0,count=0;for(let y=4;y<SIDE-4;y++)for(let x=4;x<SIDE-4;x++){const i=y*SIDE+x;energy+=(gray[i-1]+gray[i+1]+gray[i-SIDE]+gray[i+SIDE]-4*gray[i])**2;count++;}
  if(energy/count<12)return fail("Palm lines are blurred: hold steady and move closer");
  const texture=textureFeatures(gray);
+ drawSurface(texture,center,u,v);
  // Use relative skeletal segment lengths rather than raw fingertip positions.
  const bones=[[0,5],[0,9],[0,13],[0,17],[5,9],[9,13],[13,17],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],[17,18],[18,19],[19,20]];
  const scale=Math.sqrt(width*height),geometry=bones.map(([i,j])=>len(sub(p[i],p[j]))/scale);
@@ -218,6 +219,81 @@ function multiScaleSimilarity(a,b){
  }
  return best;
 }
+
+// Browser-native corner detection and binary patch descriptors (not OpenCV ORB).
+// All features are computed from actual image texture; no synthetic grid points.
+const featureCache=new WeakMap();
+const BRIEF_PAIRS=(()=>{let state=981723;const next=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return (state%13)-6;};return Array.from({length:128},()=>[next(),next(),next(),next()]);})();
+function surfaceFeatures(texture){
+ if(!Array.isArray(texture)||texture.length!==SIDE*SIDE)return [];
+ if(featureCache.has(texture))return featureCache.get(texture);
+ const n=SIDE,im=smoothTexture(texture,1),scores=new Float64Array(n*n),candidates=[];
+ for(let y=9;y<n-9;y++)for(let x=9;x<n-9;x++){
+  let xx=0,yy=0,xy=0;
+  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+   const k=(y+dy)*n+x+dx,gx=im[k+1]-im[k-1],gy=im[k+n]-im[k-n];xx+=gx*gx;yy+=gy*gy;xy+=gx*gy;
+  }
+  scores[y*n+x]=(xx+yy-Math.hypot(xx-yy,2*xy))/2;
+ }
+ for(let y=10;y<n-10;y++)for(let x=10;x<n-10;x++){
+  const k=y*n+x,s=scores[k];if(s<45)continue;let peak=true;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(scores[k+dy*n+dx]>s)peak=false;
+  if(peak)candidates.push({x,y,s});
+ }
+ candidates.sort((a,b)=>b.s-a.s);
+ const chosen=[];
+ for(const p of candidates){
+  if(chosen.some(q=>(p.x-q.x)**2+(p.y-q.y)**2<16))continue;
+  const bits=new Uint32Array(4);
+  BRIEF_PAIRS.forEach(([ax,ay,bx,by],i)=>{if(im[(p.y+ay)*n+p.x+ax]<im[(p.y+by)*n+p.x+bx])bits[i>>>5]|=1<<(i&31);});
+  chosen.push({x:p.x,y:p.y,bits});if(chosen.length>=128)break;
+ }
+ featureCache.set(texture,chosen);return chosen;
+}
+function hamming(a,b){let d=0;for(let k=0;k<a.length;k++){let v=(a[k]^b[k])>>>0;while(v){v=(v&(v-1))>>>0;d++;}}return d;}
+function featureAlignment(a,b){
+ const A=surfaceFeatures(a),B=surfaceFeatures(b),empty={a:A.length,b:B.length,matches:0,inliers:0,transform:null};
+ if(A.length<6||B.length<6)return empty;
+ function nearest(from,to){
+  return from.map(p=>{let best=Infinity,second=Infinity,index=-1;
+   for(let i=0;i<to.length;i++){const q=to[i];if(Math.hypot(p.x-q.x,p.y-q.y)>18)continue;const d=hamming(p.bits,q.bits);
+    if(d<best){second=best;best=d;index=i;}else if(d<second)second=d;}
+   return index>=0&&best<=38&&Number.isFinite(second)&&best<.8*second?index:-1;
+  });
+ }
+ const forward=nearest(A,B),reverse=nearest(B,A),pairs=[];
+ forward.forEach((j,i)=>{if(j>=0&&reverse[j]===i)pairs.push([A[i],B[j]]);});
+ const out={...empty,matches:pairs.length};if(pairs.length<6)return out;
+ let best=[],transform=null;
+ for(let i=0;i<pairs.length;i++)for(let j=i+1;j<pairs.length;j++){
+  const [p,q]=pairs[i],[r,s]=pairs[j],ax=r.x-p.x,ay=r.y-p.y,bx=s.x-q.x,by=s.y-q.y,den=ax*ax+ay*ay;
+  if(den<100)continue;const c=(ax*bx+ay*by)/den,d=(ax*by-ay*bx)/den,scale=Math.hypot(c,d),angle=Math.atan2(d,c);
+  if(scale<.88||scale>1.12||Math.abs(angle)>.14)continue;
+  const tx=q.x-c*p.x+d*p.y,ty=q.y-d*p.x-c*p.y,mid=(SIDE-1)/2;
+  if(Math.hypot(c*mid-d*mid+tx-mid,d*mid+c*mid+ty-mid)>12)continue;
+  const inside=pairs.filter(([u,v])=>Math.hypot(c*u.x-d*u.y+tx-v.x,d*u.x+c*u.y+ty-v.y)<=2.5);
+  if(inside.length>best.length){best=inside;transform={c,d,tx,ty};}
+ }
+ const spread=best.length?Math.max(...best.map(([p])=>p.x))-Math.min(...best.map(([p])=>p.x)):0;
+ const spreadY=best.length?Math.max(...best.map(([p])=>p.y))-Math.min(...best.map(([p])=>p.y)):0;
+ return {...out,inliers:best.length,transform:best.length>=6&&best.length>=.6*pairs.length&&spread>=12&&spreadY>=12?transform:null};
+}
+function featureAlignedCorrelation(a,b,t){
+ if(!t)return -1;let ab=0,aa=0,bb=0,count=0;const n=SIDE;
+ for(let y=16;y<n-16;y+=2)for(let x=16;x<n-16;x+=2){
+  const bx=t.c*x-t.d*y+t.tx,by=t.d*x+t.c*y+t.ty,ix=Math.floor(bx),iy=Math.floor(by);
+  if(ix<4||iy<4||ix>=n-5||iy>=n-5)continue;
+  const fx=bx-ix,fy=by-iy,k=iy*n+ix,v=(1-fy)*((1-fx)*b[k]+fx*b[k+1])+fy*((1-fx)*b[k+n]+fx*b[k+n+1]),u=a[y*n+x];
+  ab+=u*v;aa+=u*u;bb+=v*v;count++;
+ }
+ return count>=400&&aa>1000&&bb>1000?ab/Math.sqrt(aa*bb):-1;
+}
+function drawSurface(texture,center,u,v){
+ const points=surfaceFeatures(texture);ctx.fillStyle="#7c9cff";
+ for(const p of points){const x=(p.x+.5)/SIDE-.5,y=(p.y+.5)/SIDE-.5;ctx.beginPath();ctx.arc(center[0]+x*u[0]+y*v[0],center[1]+x*u[1]+y*v[1],1.8,0,2*Math.PI);ctx.fill();}
+ $("surfaceStatus").textContent="21 anatomical landmarks + "+points.length+" detected palm texture points (maximum 128).";
+}
+
 function compare(a,b){
  if(a?.version!==TEMPLATE_VERSION||b?.version!==TEMPLATE_VERSION)return {ok:false,reason:"Old palm template — re-enroll once",tex:0,geo:Infinity};
  if(a.orientation!==b.orientation)return {ok:false,reason:"Different hand orientation",tex:0,geo:Infinity};
@@ -227,11 +303,13 @@ function compare(a,b){
  if(Number.isFinite(geo)&&geo<=MAX_GEOMETRY&&tex<MIN_TEXTURE)tex=refinedSimilarity(a.texture,b.texture,tex);
  // Experimental thresholds: require BOTH independent checks; not calibrated for identity assurance.
  const geometryOK=Number.isFinite(geo)&&geo<=MAX_GEOMETRY;
- const standard=geometryOK&&Number.isFinite(tex)&&tex>=MIN_TEXTURE;
+ const features=geometryOK?featureAlignment(a.texture,b.texture):null;
+ const assisted=features?.transform?featureAlignedCorrelation(a.texture,b.texture,features.transform):-1;
+ const standard=geometryOK&&Number.isFinite(tex)&&Math.max(tex,assisted)>=MIN_TEXTURE;
  const multi=geometryOK&&!standard?multiScaleSimilarity(a.texture,b.texture):null;
  const robust=!!multi&&multi.score>=0;
  const ok=standard||robust;
- return {tex,geo,ok,multi,reason:standard?"Standard texture and geometry passed":robust?"Multiscale crease and geometry passed":!geometryOK?"Hand geometry differs":"Palm-line texture differs"};
+ return {tex,geo,ok,multi,features,assisted,reason:standard?(assisted>=MIN_TEXTURE&&tex<MIN_TEXTURE?"Feature-aligned texture and geometry passed":"Standard texture and geometry passed"):robust?"Multiscale crease and geometry passed":!geometryOK?"Hand geometry differs":"Palm-line texture differs"};
 }
 function representative(samples){
  if(samples.length!==CAPTURE_FRAMES)return null;
@@ -247,10 +325,10 @@ if(task.samples.length<MIN_FRAMES)return;
  const precheck=task.type==="enroll"?{chosen:representative(task.samples)}:verifyFrames(task.samples,enrolled[0]);
  const t=task;task=null;
 if(t.type==="enroll"){const chosen=precheck.chosen;if(!chosen){scanPhase="Enrollment capture inconsistent";storageMessage="No template saved. Hold one palm steady and retry enrollment.";msg(storageMessage);scanCount=0;refresh();return;}enrolled=[chosen];enrolledEngine=$("engine").value;requireSeparateScan();authBusy=true;scanPhase="Saving encrypted palm sample";storageMessage="Writing sample to local browser storage…";refresh();try{await saveAccount();scanPhase="Enrollment saved — verify separately";storageMessage="Saved successfully. Your sample will load on your next login.";msg("Palm sample saved for "+username+". Remove your hand, enter the amount, then select Scan and pay.");}catch(e){enrolled=null;enrolledEngine=null;scanPhase="Save failed";storageMessage="Save failed: "+e.message;msg("Could not save sample: "+e.message);}finally{authBusy=false;}}
- else{const result=precheck;const metric=r=>r.reason+" [texture "+Math.max(0,r.tex).toFixed(2)+", geometry "+(Number.isFinite(r.geo)?r.geo.toFixed(2):"—")+(r.multi?", fine "+r.multi.fine.toFixed(2)+", coarse "+r.multi.coarse.toFixed(2)+", raw "+r.multi.raw.toFixed(2):"")+"]";$("matchDetails").textContent=(result.ok?"Match accepted":"Match rejected")+" • "+result.passes+"/"+t.samples.length+" frames matched • "+result.scores.map(metric).join(", ")+" (experimental scores, not accuracy percentages)";requireSeparateScan();if(result.ok){await completePayment(t.amount);}else{scanPhase="Match rejected — payment blocked";msg("No virtual credits deducted. Use the original palm, similar lighting and a steady open hand, then retry.");$("receipt").textContent="Payment blocked. "+result.passes+"/"+t.samples.length+" frames matched. Balance unchanged.";}}refresh();}
+ else{const result=precheck;const metric=r=>r.reason+" [texture "+Math.max(0,r.tex).toFixed(2)+", geometry "+(Number.isFinite(r.geo)?r.geo.toFixed(2):"—")+(r.features?", surface points "+r.features.a+"/"+r.features.b+", consistent matches "+r.features.inliers+", aligned texture "+Math.max(0,r.assisted).toFixed(2):"")+(r.multi?", fine "+r.multi.fine.toFixed(2)+", coarse "+r.multi.coarse.toFixed(2)+", raw "+r.multi.raw.toFixed(2):"")+"]";$("matchDetails").textContent=(result.ok?"Match accepted":"Match rejected")+" • "+result.passes+"/"+t.samples.length+" frames matched • "+result.scores.map(metric).join(", ")+" (experimental scores, not accuracy percentages)";requireSeparateScan();if(result.ok){await completePayment(t.amount);}else{scanPhase="Match rejected — payment blocked";msg("No virtual credits deducted. Use the original palm, similar lighting and a steady open hand, then retry.");$("receipt").textContent="Payment blocked. "+result.passes+"/"+t.samples.length+" frames matched. Balance unchanged.";}}refresh();}
 function begin(type){if(type==="verify"&&enrolled&&enrolled[0]?.version!==TEMPLATE_VERSION){msg("Your saved sample uses the old matcher. Delete enrolled palm and capture one new sample.");scanPhase="New enrollment required";refresh();return;}if(!username||!stream||authBusy||task||(type==="enroll"&&enrolled)||(type==="verify"&&!enrolled))return;const amount=type==="verify"?readAmount():null;if(type==="verify"&&amount===null){$("receipt").textContent="Enter a valid virtual amount first.";refresh();return;}$("matchDetails").textContent="";scanCount=0;scanPhase=type==="enroll"?"Capturing enrollment":"Capturing payment verification";task={type,amount,samples:[],target:MIN_FRAMES,last:0,lastSeq:frameSequence,start:performance.now()};if(type==="verify")$("receipt").textContent="Scanning to authorize "+money(amount)+" in virtual credits…";msg("Capturing one clear live frame. Hold one open palm in good light.");refresh();}
 $("enroll").onclick=()=>begin("enroll");$("verify").onclick=async()=>{if(!username||!enrolled||authBusy||starting||task)return;const amount=readAmount();if(amount===null){$("receipt").textContent="Enter a valid virtual amount first.";refresh();return;}if(enrolled[0]?.version!==TEMPLATE_VERSION){scanPhase="New enrollment required";$("receipt").textContent="Your saved template is incompatible. Re-enroll once.";refresh();return;}if(stream){begin("verify");if(!separated)msg("Remove your hand completely; the scan will continue automatically.");return;}$("matchDetails").textContent="";scanCount=0;requireSeparateScan();task={type:"verify",amount,samples:[],target:MIN_FRAMES,last:0,lastSeq:frameSequence,start:performance.now()};$("receipt").textContent="Starting camera for "+money(amount)+" in virtual credits…";refresh();await startCamera();};$("cancelScan").onclick=()=>{if(!task)return;if(task.type==="verify"){$("receipt").textContent="Scan canceled. Balance unchanged.";requireSeparateScan();}task=null;scanCount=0;scanPhase="Scan canceled";msg("Scan canceled. Click enrollment or verification to retry.");refresh();};
-async function loop(t,id){if(id!==run||!stream)return;if(!busy&&t-last>100&&video.readyState>=2&&video.currentTime!==lastVideoTime){last=t;lastVideoTime=video.currentTime;busy=true;try{const w=video.videoWidth,h=video.videoHeight;quality="Waiting for reliable hand landmarks";const pts=await landmarks(w,h,t);if(id!==run)return;draw(pts,w,h);latest=pts?descriptor(pts,w,h):null;if(!pts)quality=handCount>1?"Only one hand should be visible":handCount===0?"No hand detected — show one open palm":quality;if(enrolled&&!separated&&(!task||task.type==="verify")){if(handCount===0){if(absentSince===null)absentSince=performance.now();if(performance.now()-absentSince>=750){separated=true;if(task?.type==="verify"){task.lastSeq=frameSequence;task.last=performance.now();msg("Now show your enrolled palm. Scanning automatically.");}else msg("Separate scan ready. Enter the amount and select Scan and pay.");}}else absentSince=null;}$("tracking").textContent=latest?"21/21 landmarks • palm quality ready":pts?"21/21 landmarks • "+quality:handCount>1?"Only one hand should be visible":handCount===1?quality:"No hand detected — show one open palm.";checkCaptureTimeout();await collect();refresh();}catch(e){if(id===run){stop();msg("Tracking error: "+e.message);}}finally{busy=false;}}
+async function loop(t,id){if(id!==run||!stream)return;if(!busy&&t-last>100&&video.readyState>=2&&video.currentTime!==lastVideoTime){last=t;lastVideoTime=video.currentTime;busy=true;try{const w=video.videoWidth,h=video.videoHeight;quality="Waiting for reliable hand landmarks";const pts=await landmarks(w,h,t);if(id!==run)return;draw(pts,w,h);latest=pts?descriptor(pts,w,h):null;if(!latest)$("surfaceStatus").textContent="Palm texture points waiting for a clear image.";if(!pts)quality=handCount>1?"Only one hand should be visible":handCount===0?"No hand detected — show one open palm":quality;if(enrolled&&!separated&&(!task||task.type==="verify")){if(handCount===0){if(absentSince===null)absentSince=performance.now();if(performance.now()-absentSince>=750){separated=true;if(task?.type==="verify"){task.lastSeq=frameSequence;task.last=performance.now();msg("Now show your enrolled palm. Scanning automatically.");}else msg("Separate scan ready. Enter the amount and select Scan and pay.");}}else absentSince=null;}$("tracking").textContent=latest?"21/21 landmarks • palm quality ready":pts?"21/21 landmarks • "+quality:handCount>1?"Only one hand should be visible":handCount===1?quality:"No hand detected — show one open palm.";checkCaptureTimeout();await collect();refresh();}catch(e){if(id===run){stop();msg("Tracking error: "+e.message);}}finally{busy=false;}}
 if(id===run&&stream)requestAnimationFrame(v=>loop(v,id));}
 async function completePayment(n){
  if(authBusy||!username||!enrolled||!Number.isSafeInteger(n)||n<100||n>balance){scanPhase="Payment blocked";$("receipt").textContent="Invalid virtual amount. Balance unchanged.";return;}
