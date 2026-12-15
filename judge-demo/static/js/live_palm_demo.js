@@ -47,7 +47,22 @@ $("logout").disabled=authBusy;$("resetAccount").disabled=authBusy;$("clear").dis
 $("accountStatus").textContent=username?"Logged in: "+username+" • User ID: "+accountId:authMessage||"Register or log in to your local demo account.";
 $("enrollmentStatus").textContent=enrolled?"Saved palm sample for "+username+".":"No sample enrolled.";
  $("verificationStatus").textContent=authBusy&&enrolled?"Saving demo state…":!enrolled?"Enroll first.":task?.type==="verify"?"Verifying the live palm for one payment.":!stream?"Start the camera to scan and pay.":!separated?"Remove your hand briefly, then show it again.":"Ready for a fresh payment scan.";
-$("balance").textContent=money(balance);}
+$("balance").textContent=money(balance);refreshUX();}
+function refreshUX(){
+ $("accountPanel").dataset.signedIn=String(!!username);
+ $("accountHeading").textContent=username?"Your demo account":"Welcome to PalmPay";
+ $("lockedWallet").hidden=!!enrolled;
+ $("stepAccount").dataset.state=username?"done":"current";
+ $("stepEnroll").dataset.state=enrolled?"done":username?"current":"waiting";
+ $("stepVerify").dataset.state=enrolled?"current":"waiting";
+ $("cameraBadge").textContent=stream?"Camera live":starting?"Starting camera":"Camera off";
+ $("cameraBadge").dataset.state=stream?"active":"waiting";
+ for(const id of ["amount50","amount100","amount200"])$(""+id).disabled=$("amount").disabled;
+ if(username||authBusy){$("password").type="password";$("showPassword").textContent="Show";$("showPassword").setAttribute("aria-pressed","false");}
+ $("showPassword").disabled=!!username||authBusy;
+}
+$("showPassword").onclick=()=>{const p=$("password"),show=p.type==="password";p.type=show?"text":"password";$("showPassword").textContent=show?"Hide":"Show";$("showPassword").setAttribute("aria-pressed",String(show));};
+for(const n of [50,100,200])$("amount"+n).onclick=()=>{if($("amount").disabled)return;$("amount").value=String(n);refresh();};
 async function authenticate(create){
  if(authBusy||username)return;
  const name=$("username").value.trim(),password=$("password").value;
