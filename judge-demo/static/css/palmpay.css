@@ -61,3 +61,6 @@ progress::-webkit-progress-value{box-shadow:0 0 7px rgba(0,216,120,.30)}
 :root[data-theme="light"] .skip:focus{background:#fff}
 @media(max-width:600px){.topinner{flex-wrap:wrap;gap:8px}.topright{flex:1;justify-content:flex-end;flex-wrap:wrap;gap:7px}.theme-toggle{font-size:11px;min-height:36px;padding:7px 9px}.theme-toggle svg{width:15px;height:15px}}
 @media(max-width:380px){.topright{flex-basis:100%;justify-content:space-between}.topinner{padding-bottom:10px}}
+
+/* UI 29: explicit simulated payment mode; never label a failed biometric comparison a match. */
+.payment-mode{margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:10px}.payment-mode label{margin-top:0}.payment-mode p{margin:8px 0 0}.payment-mode[data-mode=demo]{border-color:#a68742}.payment-mode[data-mode=demo] #modeExplanation{color:#e6bf67}#liveResult[data-state=demo]{border-color:#a68742;box-shadow:none}#liveResult[data-state=demo] #liveResultTitle{color:#e6bf67}:root[data-theme=light] .payment-mode[data-mode=demo] #modeExplanation,:root[data-theme=light] #liveResult[data-state=demo] #liveResultTitle{color:#805a0c}:root[data-theme=light] #liveResult[data-state=demo]{background:#fff9ed;border-color:#c1a46b}
