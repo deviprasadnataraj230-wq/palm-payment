@@ -54,7 +54,7 @@ function refreshMode(){
  if(!username||!enrolled)selector.value="recognition";
  selector.disabled=!username||!enrolled||!!task||starting||authBusy;
  selector.parentElement.dataset.mode=chosenDemo()?"demo":"recognition";
- $("modeExplanation").textContent=chosenDemo()?"Virtual credits · Identity not verified.":"Experimental biometric match required before virtual payment.";
+ $("modeExplanation").textContent=chosenDemo()?"Prototype · Virtual credits · No biometric match required.":"Experimental biometric match required before virtual payment.";
  if(!task&&!starting)$("verify").textContent="Scan & Pay";
 }
 $("paymentMode").onchange=refresh;
@@ -510,7 +510,7 @@ if(id===run&&stream)requestAnimationFrame(v=>loop(v,id));}
 async function completePayment(n,demo,matched){
  if((!demo&&!matched)||authBusy||!username||!enrolled||!Number.isSafeInteger(n)||n<100||n>balance){scanPhase="Payment blocked";$("receipt").textContent="Invalid virtual amount. Balance unchanged.";return;}
  authBusy=true;const prevBalance=balance,prevTx=tx,prevHistory=historyRecords.slice();balance-=n;tx++;historyRecords.unshift("DEMO-"+tx+" • "+username+" • "+money(n)+(demo?" • Prototype payment (biometric "+(matched?"match":"mismatch")+")":" • Virtual payment (experimental match)"));scanPhase=demo?"Prototype payment — saving":"Match accepted — saving payment";$("receipt").textContent="Saving one virtual payment…";refresh();
- try{await saveAccount();drawHistory();scanPhase=demo?"Payment successful":"Payment successful";if(demo){liveResult("prototype-paid","Payment Successful","Palm scan completed");$("prototypePaidAmount").textContent=money(n);$("prototypeBalance").textContent=money(balance);$("prototypeReceipt").hidden=false;$("paymentSuccessIcon").hidden=false;}else liveResult("match","Match accepted — virtual payment completed","The requested virtual amount was deducted once.");$("receipt").textContent=(demo?"Virtual payment: ":"")+money(n)+" deducted automatically. Virtual balance: "+money(balance)+". Start a new scan for another payment.";msg(demo?"Prototype payment completed. Virtual credits only · No identity verification claimed.":"Experimental match accepted. Virtual payment completed.");}
+ try{await saveAccount();drawHistory();scanPhase=demo?"Payment successful":"Payment successful";if(demo){liveResult("prototype-paid","Payment Successful","Palm Scan Completed");$("prototypePaidAmount").textContent=money(n);$("prototypeBalance").textContent=money(balance);$("prototypeReceipt").hidden=false;$("paymentSuccessIcon").hidden=false;}else liveResult("match","Match accepted — virtual payment completed","The requested virtual amount was deducted once.");$("receipt").textContent=(demo?"Virtual payment: ":"")+money(n)+" deducted automatically. Virtual balance: "+money(balance)+". Start a new scan for another payment.";msg(demo?"Prototype payment completed. Virtual credits only · No identity verification claimed.":"Experimental match accepted. Virtual payment completed.");}
  catch(e){balance=prevBalance;tx=prevTx;historyRecords=prevHistory;drawHistory();scanPhase="Payment not confirmed";liveResult("reject","Payment not confirmed","The virtual transaction could not be saved. Balance restored on screen.");$("receipt").textContent="Payment could not be confirmed. Balance restored on screen; sign in again to check saved state.";msg("Could not save the transaction.");}
  finally{authBusy=false;refresh();}
 }
