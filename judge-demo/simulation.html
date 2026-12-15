@@ -4,6 +4,27 @@
 <style>
 :root{color-scheme:dark;--bg:#0a1020;--panel:#121c30;--line:#283852;--mint:#65e6b4;--muted:#aabbd1}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#173a3c,var(--bg) 55%);font:16px system-ui,sans-serif;color:#f5f8ff;min-height:100vh}main{max-width:1060px;margin:auto;padding:28px 20px 50px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:18px}.brand{font-size:24px;font-weight:750;letter-spacing:-1px}.brand span{color:var(--mint)}.tag{font-size:12px;letter-spacing:1px;color:var(--mint);border:1px solid #326755;border-radius:20px;padding:7px 12px}h1{font-size:clamp(30px,5vw,52px);letter-spacing:-2px;line-height:1.05;margin:32px 0 12px}p{color:var(--muted);line-height:1.6}.notice{border-left:3px solid var(--mint);padding:12px 16px;background:#102638;border-radius:5px;margin:24px 0;font-size:14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:24px}.step{font-size:12px;color:var(--mint);font-weight:700;letter-spacing:1px}h2{font-size:22px;margin:10px 0}label{display:block;font-size:14px;color:var(--muted);margin:16px 0 7px}select,input{width:100%;padding:12px;background:#0c1525;border:1px solid var(--line);border-radius:9px;color:white;font:inherit}button{border:0;border-radius:10px;background:var(--mint);color:#09231b;font:inherit;font-weight:700;padding:12px 15px;cursor:pointer;margin-top:14px;width:100%}button:disabled{opacity:.35;cursor:not-allowed}.secondary{background:#263752;color:white}.scan{height:188px;border:1px dashed #426e78;border-radius:15px;display:grid;place-items:center;background:radial-gradient(circle,#174140,#0b1928 75%);margin:16px 0;position:relative;overflow:hidden}.scan svg{width:125px;height:150px}.scan.scanning:after{content:"";position:absolute;left:8%;width:84%;height:2px;background:#65e6b4;box-shadow:0 0 15px #65e6b4;animation:sweep .65s infinite alternate}@keyframes sweep{from{top:15%}to{top:85%}}.balance{font-size:36px;font-weight:700;margin:8px 0}.status{font-size:14px;min-height:24px;color:var(--mint)}.history{padding-left:20px;color:var(--muted);line-height:1.7;overflow-wrap:anywhere}.footer{font-size:13px;color:var(--muted);margin-top:22px}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:3px}@media(max-width:660px){.grid{grid-template-columns:1fr}.panel{padding:20px}}
+
+/* Midnight design system */
+:root{color-scheme:dark;--bg:#080a10;--panel:#141e32;--line:#29354c;--mint:#36d6bc;--muted:#b7c3d9;--primary:#5676ea;--text:#f4f6fb}
+body{background-color:#080a10;background-image:radial-gradient(ellipse at 92% 0%,rgba(86,118,234,.15),transparent 42%),radial-gradient(ellipse at 0% 32%,rgba(139,92,246,.09),transparent 36%);background-repeat:no-repeat;color:var(--text);min-height:100vh}
+header{border-color:rgba(162,183,226,.18)}header span,.accent,a,.step,.status{color:var(--mint)}header a,p,small,label,.meta,.history,details{color:var(--muted)}
+h1{letter-spacing:-.035em;font-weight:650}h2{font-weight:650;letter-spacing:-.02em}
+.panel{background:linear-gradient(145deg,rgba(20,30,50,.90),rgba(13,18,30,.88));border:1px solid rgba(151,172,218,.20);border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.24);backdrop-filter:blur(12px)}
+.notice{background:rgba(54,214,188,.07);border-left-color:var(--mint);color:var(--muted)}
+input,select{background:#0c111d;color:var(--text);border:1px solid #36435c}
+button{background:linear-gradient(115deg,#5273df,#7b64e4);color:white;border:1px solid rgba(255,255,255,.14);font-weight:650;transition:background .15s,box-shadow .15s,transform .15s}
+button:not(:disabled):hover{box-shadow:0 4px 20px rgba(86,118,234,.22);transform:translateY(-1px)}
+button.secondary,.secondary{background:#1c2940;color:var(--text);border:1px solid #35435e}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #a5b8ff;outline-offset:3px}
+button:disabled{opacity:.45;transform:none}
+.balance{font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+.stage{background:#080a10;border-color:#394863}
+.scan{background:radial-gradient(circle,rgba(54,214,188,.14),#080a10 76%);border-color:#39666b}
+.tag{border-color:#39666b;color:var(--mint)}
+progress{accent-color:var(--mint)}
+@media(prefers-reduced-motion:reduce){button{transition:none}button:not(:disabled):hover{transform:none}.scan.scanning:after{animation:none}}
+
 </style></head><body><main>
 <header><div class="brand">Palm<span>Pay</span></div><div class="tag">SIMULATION MODE</div></header>
 <h1>Payment at the palm of your hand.</h1><p>Explore the enrollment, matching and checkout workflow of a college biometric-payment prototype.</p>
