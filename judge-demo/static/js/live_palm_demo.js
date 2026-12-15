@@ -169,7 +169,7 @@ function drawPalmPlacementGuide(w,h,pts,ready=false){
  const scale=Math.min(w*.72/230,h*.82/300),cx=w/2,cy=h/2;
  const flip=pts&&pts.length===21?(pts[4][0]<pts[0][0]?1:-1):1;
  ctx.save();ctx.translate(cx,cy);ctx.scale(scale*flip,scale);
- ctx.lineWidth=2;ctx.strokeStyle=ready?"#36d6bc":"#e2f0fc";ctx.fillStyle=ready?"rgba(54,214,188,.07)":"rgba(226,240,252,.045)";
+ ctx.lineWidth=2;ctx.strokeStyle=ready?"#00d878":"#e2f0fc";ctx.fillStyle=ready?"rgba(0,216,120,.07)":"rgba(226,240,252,.045)";
  ctx.setLineDash([7,5]);ctx.beginPath();
  ctx.moveTo(-36,141);ctx.lineTo(-36,111);
  ctx.bezierCurveTo(-63,97,-77,62,-88,39);
@@ -179,7 +179,7 @@ function drawPalmPlacementGuide(w,h,pts,ready=false){
  ctx.lineTo(13,-119);ctx.quadraticCurveTo(16,-135,30,-132);ctx.quadraticCurveTo(44,-129,42,-112);ctx.lineTo(33,-27);
  ctx.lineTo(53,-82);ctx.quadraticCurveTo(58,-96,70,-92);ctx.quadraticCurveTo(84,-87,79,-72);ctx.lineTo(61,31);
  ctx.bezierCurveTo(61,66,54,94,35,112);ctx.lineTo(35,141);ctx.closePath();ctx.fill();ctx.stroke();
- ctx.setLineDash([4,5]);ctx.strokeStyle=ready?"#36d6bc":"#7c9cff";ctx.beginPath();ctx.ellipse(-4,47,44,50,0,0,Math.PI*2);ctx.stroke();
+ ctx.setLineDash([4,5]);ctx.strokeStyle=ready?"#00d878":"#7c9cff";ctx.beginPath();ctx.ellipse(-4,47,44,50,0,0,Math.PI*2);ctx.stroke();
  ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(-36,130);ctx.lineTo(35,130);ctx.stroke();ctx.restore();
 }
 // Track only short-term pose motion in memory. No extra enrolled or verified images.
@@ -214,7 +214,7 @@ function updatePlacement(pts,ready){
  const p=placementMessage(pts,ready),el=$("placementText");if(el.textContent!==p.message)el.textContent=p.message;
  $("placementGuide").dataset.state=p.good?"ready":"waiting";
 }
-function draw(pts,w,h){if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;}ctx.clearRect(0,0,w,h);drawPalmPlacementGuide(w,h,pts);if(!pts)return;ctx.strokeStyle="#65e6b4";ctx.lineWidth=2;for(const [a,b] of edges){ctx.beginPath();ctx.moveTo(...pts[a]);ctx.lineTo(...pts[b]);ctx.stroke();}ctx.fillStyle="#d7ffef";for(const p of pts){ctx.beginPath();ctx.arc(p[0],p[1],3,0,Math.PI*2);ctx.fill();}}
+function draw(pts,w,h){if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;}ctx.clearRect(0,0,w,h);drawPalmPlacementGuide(w,h,pts);if(!pts)return;ctx.strokeStyle="#00d878";ctx.lineWidth=2;for(const [a,b] of edges){ctx.beginPath();ctx.moveTo(...pts[a]);ctx.lineTo(...pts[b]);ctx.stroke();}ctx.fillStyle="#e2ffed";for(const p of pts){ctx.beginPath();ctx.arc(p[0],p[1],3,0,Math.PI*2);ctx.fill();}}
 
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],len=a=>Math.hypot(...a);
 const SIDE=80, TEMPLATE_VERSION=8, CAPTURE_FRAMES=1, MIN_FRAMES=1, MIN_TEXTURE=.60, MAX_GEOMETRY=.19;
