@@ -137,7 +137,7 @@ function selectPerson(person){
  $("destination").hidden=!target;
  $("changeDest").hidden=!target;
  $("payLabel").textContent=target?"Transfer to":"Payment label (optional)";
- $("labelHint").textContent=target?"Virtual credits will go to this demo account.":"For a transfer, select a demo account above. A label only records spending.";
+ $("labelHint").textContent=target?"Virtual credits will go to this demo account.":"Go back to select a demo account. A label only records spending.";
  showContacts();
 }
 $("lookup").oninput=()=>{
@@ -146,9 +146,9 @@ $("lookup").oninput=()=>{
  showContacts();
 };
 $("removeDest").onclick=()=>{selectPerson(null);refresh()};
-$("changeDest").onclick=()=>{go("directory");$("lookup").focus({preventScroll:true})};
+$("changeDest").onclick=()=>go("directory");
 let masked=false;
-const go=id=>$(id).scrollIntoView({block:"center"});
+
 function wallet(){
  const greeting=username?"Hello, "+username:"";
  if($("hello").textContent!==greeting)$("hello").textContent=greeting;
@@ -229,7 +229,7 @@ $("logout").disabled=authBusy;$("resetAccount").disabled=authBusy;$("clear").dis
 $("accountStatus").textContent=username?"Logged in: "+username+" • User ID: "+accountId:authMessage||"Register or log in to your local demo account.";
 $("enrollmentStatus").textContent=enrolled?"Saved palm sample for "+username+".":"No sample enrolled.";
  $("verificationStatus").textContent=authBusy&&enrolled?"Saving demo state…":!enrolled?"Enroll first.":task?.type==="verify"?"Verifying the live palm for one payment.":!stream?"Start the camera to scan and pay.":!separated?"Remove your hand briefly, then show it again.":"Ready for a fresh payment scan.";
-$("balance").textContent=money(balance);refreshUX();wallet();}
+$("balance").textContent=money(balance);refreshUX();wallet();syncFlow();}
 function chosenDemo(){return $("paymentMode").value==="demo";}
 function refreshMode(){
  const selector=$("paymentMode");
@@ -254,7 +254,7 @@ function refreshUX(){
  $("showPassword").disabled=!!username||authBusy;refreshMode();
 }
 $("showPassword").onclick=()=>{const p=$("password"),show=p.type==="password";p.type=show?"text":"password";$("showPassword").textContent=show?"Hide":"Show";$("showPassword").setAttribute("aria-pressed",String(show));};
-for(const n of [50,100,200])$("amount"+n).onclick=()=>{if($("amount").disabled)return;$("amount").value=String(n);refresh();};
+for(const n of [50,100,200])$("amount"+n).onclick=()=>{if($("amount").disabled)return;$("amount").value=String(n);$("amountError").textContent="";refresh();};
 async function authenticate(create){
  if(authBusy||username)return;
  const name=$("username").value.trim(),password=$("password").value;
@@ -275,6 +275,7 @@ async function authenticate(create){
  requireSeparateScan();separated=!!enrolled;drawHistory();$("receipt").textContent="Enter the amount and start a fresh scan.";$("password").value="";scanCount=0;scanPhase=enrolled?"Saved sample loaded — ready to verify":"Account ready — start enrollment";storageMessage=enrolled?"Encrypted palm sample loaded from this browser.":"";msg(enrolled?"Welcome back. Start camera and verify your saved palm before payment.":"Account ready. Start camera and enroll your palm once.");
  }catch(e){username=null;accountKey=null;accountRecord=null;accountId=null;enrolled=null;enrolledEngine=null;authMessage=e.message;}
  finally{authBusy=false;refresh();}
+ if(username){resume="home";$("amount").value="";displayScreen(enrolled?"home":"setup");}
 }
 $("register").onclick=()=>authenticate(true);$("login").onclick=()=>authenticate(false);
 $("password").addEventListener("keydown",e=>{if(e.key==="Enter")authenticate(false);});
@@ -283,7 +284,7 @@ function logout(){
  $("paidToast").hidden=true;$("answer").textContent=$("prompt").value="";$("period").value="current";
  $("recipient").value=$("search").value=$("filter").value="";
  $("category").selectedIndex=0;$("amount").value="100";$("bill").value="600";$("count").value="3";
-$("matchDetails").textContent="";resetLiveResult();stop();scanCount=0;scanPhase="Log in to begin";storageMessage="";username=null;accountKey=null;accountRecord=null;accountId=null;enrolled=null;enrolledEngine=null;historyRecords=[];balance=100000;tx=0;authMessage="Signed out. Log in again to use your saved sample.";$("password").value="";drawHistory();msg("Sign in to continue.");refresh();}
+$("matchDetails").textContent="";resetLiveResult();stop();scanCount=0;scanPhase="Log in to begin";storageMessage="";username=null;accountKey=null;accountRecord=null;accountId=null;enrolled=null;enrolledEngine=null;historyRecords=[];balance=100000;tx=0;authMessage="Signed out. Log in again to use your saved sample.";$("password").value="";drawHistory();msg("Sign in to continue.");displayScreen("login");refresh();}
 $("logout").onclick=()=>{if(!authBusy)logout();};
 $("resetAccount").onclick=()=>{if(!username||authBusy)return;if(!confirm("Delete this local demo account, saved palm template and demo transactions?"))return;try{localStorage.removeItem(storeKey(username));logout();authMessage="Local account deleted.";refresh();}catch(e){msg("Could not delete local account: "+e.message);}};
 function resetPose(){stablePose=null;stableSince=0;poseReady=false;}
@@ -688,7 +689,7 @@ async function collect(){if(!task||starting||(task.type==="verify"&&!separated))
 if(task.samples.length<MIN_FRAMES)return;
  const precheck=task.type==="enroll"?{chosen:representative(task.samples)}:verifyFrames(task.samples,enrolled[0]);
  const t=task;task=null;
-if(t.type==="enroll"){const chosen=precheck.chosen;if(!chosen){scanPhase="Enrollment capture inconsistent";storageMessage="No template saved. Hold one palm steady and retry enrollment.";msg(storageMessage);scanCount=0;refresh();return;}enrolled=[chosen];enrolledEngine=$("engine").value;requireSeparateScan();authBusy=true;scanPhase="Saving encrypted palm sample";storageMessage="Writing sample to local browser storage…";refresh();try{await saveAccount();scanPhase="Enrollment saved — verify separately";storageMessage="Saved successfully. Your sample will load on your next login.";msg("Palm sample saved for "+username+". Remove your hand, enter the amount, then select Scan and pay.");}catch(e){enrolled=null;enrolledEngine=null;scanPhase="Save failed";storageMessage="Save failed: "+e.message;msg("Could not save sample: "+e.message);}finally{authBusy=false;}}
+if(t.type==="enroll"){const chosen=precheck.chosen;if(!chosen){scanPhase="Enrollment capture inconsistent";storageMessage="No template saved. Hold one palm steady and retry enrollment.";msg(storageMessage);scanCount=0;refresh();return;}enrolled=[chosen];enrolledEngine=$("engine").value;requireSeparateScan();authBusy=true;scanPhase="Saving encrypted palm sample";storageMessage="Writing sample to local browser storage…";refresh();try{await saveAccount();scanPhase="Enrollment saved — verify separately";storageMessage="Saved successfully. Your sample will load on your next login.";stop();msg("Palm saved. Select Continue for the next step.");}catch(e){enrolled=null;enrolledEngine=null;scanPhase="Save failed";storageMessage="Save failed: "+e.message;msg("Could not save sample: "+e.message);}finally{authBusy=false;}}
  else{const result=precheck;if(t.demo){liveResult("demo","Scan completed — saving virtual payment","Virtual credits only · Identity not verified.");}else showScanResult(result);const metric=r=>r.reason+" [texture "+Math.max(0,r.tex).toFixed(2)+", geometry "+(Number.isFinite(r.geo)?r.geo.toFixed(2):"—")+(r.features?", surface points "+r.features.a+"/"+r.features.b+", consistent matches "+r.features.inliers+", aligned texture "+Math.max(0,r.assisted).toFixed(2):"")+(r.affine?", affine texture "+Math.max(0,r.affine.score).toFixed(2)+", consistent regions "+(r.affine.regions??0)+"/4":"")+(r.multi?", fine "+r.multi.fine.toFixed(2)+", coarse "+r.multi.coarse.toFixed(2)+", raw "+r.multi.raw.toFixed(2):"")+"]";$("matchDetails").textContent=(result.ok?"Match accepted":"Match rejected")+" • "+result.passes+"/"+t.samples.length+" frames matched • "+result.scores.map(metric).join(", ")+" (experimental scores, not accuracy percentages)";requireSeparateScan();if(result.ok||t.demo){await completePayment(t.amount,!!t.demo,result.ok);}else{scanPhase="Match rejected — payment blocked";msg("No virtual credits deducted. Use the original palm, similar lighting and a steady open hand, then retry.");$("receipt").textContent="Payment blocked. "+result.passes+"/"+t.samples.length+" frames matched. Balance unchanged.";}}refresh();}
 function begin(type){if(type==="verify"&&enrolled&&enrolled[0]?.version!==TEMPLATE_VERSION){msg("Your saved sample uses the old matcher. Delete enrolled palm and capture one new sample.");scanPhase="New enrollment required";refresh();return;}if(!username||!stream||authBusy||task||(type==="enroll"&&enrolled)||(type==="verify"&&!enrolled))return;const amount=type==="verify"?readAmount():null;if(type==="verify"&&amount===null){$("receipt").textContent="Enter a valid virtual amount first.";refresh();return;}$("matchDetails").textContent="";scanCount=0;resetPose();scanPhase=type==="enroll"?"Capturing enrollment":"Capturing payment verification";task={type,amount,demo:type==="verify"&&chosenDemo(),samples:[],target:MIN_FRAMES,last:0,lastSeq:frameSequence,start:performance.now()};if(type==="verify")$("receipt").textContent="Scanning to authorize "+money(amount)+" in virtual credits…";msg("Capturing one clear live frame. Hold one open palm in good light.");refresh();}
 $("enroll").onclick=()=>begin("enroll");$("verify").onclick=async()=>{
@@ -696,16 +697,110 @@ $("enroll").onclick=()=>begin("enroll");$("verify").onclick=async()=>{
  $("lookup").value=$("recipient").value.trim();$("recipient").value="";showContacts();
  }
  if($("lookup").value.trim()&&!target){$("findState").textContent="Select a demo recipient or clear your search first.";go("directory");return;}
- if(!username||!enrolled||authBusy||starting||task)return;const amount=readAmount();if(amount===null){$("receipt").textContent="Enter a valid virtual amount first.";refresh();return;}if(enrolled[0]?.version!==TEMPLATE_VERSION){scanPhase="New enrollment required";$("receipt").textContent="Your saved template is incompatible. Re-enroll once.";refresh();return;}if(!checkBeforeVerify())return;if(window.innerWidth<900)go("cameraStage");liveResult(chosenDemo()?"demo":"scan",chosenDemo()?"Prototype payment scan in progress":"Live verification in progress","Waiting for one fresh, quality-checked camera frame.");if(stream){begin("verify");if(!separated)msg("Remove your hand completely; the scan will continue automatically.");return;}$("matchDetails").textContent="";scanCount=0;requireSeparateScan();task={type:"verify",amount,demo:chosenDemo(),samples:[],target:MIN_FRAMES,last:0,lastSeq:frameSequence,start:performance.now()};$("receipt").textContent="Starting camera for "+money(amount)+" in virtual credits…";refresh();await startCamera();};$("cancelScan").onclick=()=>{if(!task)return;if(task.type==="verify"){$("receipt").textContent="Scan canceled. Balance unchanged.";liveResult("waiting","Scan canceled","No virtual amount deducted.");requireSeparateScan();}task=null;scanCount=0;scanPhase="Scan canceled";msg("Scan canceled. Click enrollment or verification to retry.");refresh();};
+ if(!username||!enrolled||authBusy||starting||task)return;const amount=readAmount();if(amount===null){$("receipt").textContent="Enter a valid virtual amount first.";refresh();return;}if(enrolled[0]?.version!==TEMPLATE_VERSION){scanPhase="New enrollment required";$("receipt").textContent="Your saved template is incompatible. Re-enroll once.";refresh();return;}if(!checkBeforeVerify()){$("receipt").textContent="Check your saved palm in the scanner settings before retrying.";return;}liveResult(chosenDemo()?"demo":"scan",chosenDemo()?"Prototype payment scan in progress":"Live verification in progress","Waiting for one fresh, quality-checked camera frame.");if(stream){begin("verify");if(!separated)msg("Remove your hand completely; the scan will continue automatically.");return;}$("matchDetails").textContent="";scanCount=0;requireSeparateScan();task={type:"verify",amount,demo:chosenDemo(),samples:[],target:MIN_FRAMES,last:0,lastSeq:frameSequence,start:performance.now()};$("receipt").textContent="Starting camera for "+money(amount)+" in virtual credits…";refresh();await startCamera();};$("cancelScan").onclick=()=>{if(!task)return;if(task.type==="verify"){$("receipt").textContent="Scan canceled. Balance unchanged.";liveResult("waiting","Scan canceled","No virtual amount deducted.");requireSeparateScan();}task=null;scanCount=0;scanPhase="Scan canceled";msg("Scan canceled. Click enrollment or verification to retry.");refresh();};
 async function loop(t,id){if(id!==run||!stream)return;if(!busy&&t-last>100&&video.readyState>=2&&video.currentTime!==lastVideoTime){last=t;lastVideoTime=video.currentTime;busy=true;try{const w=video.videoWidth,h=video.videoHeight;quality="Waiting for reliable hand landmarks";snapshot(w,h);const pts=await landmarks(w,h,t);if(id!==run)return;draw(pts,w,h);const steady=steadyPose(pts,performance.now());latest=pts?descriptor(pts,w,h):null;if(latest&&!steady){latest=null;quality="Hold palm steady briefly";}if(!latest)$("surfaceStatus").textContent="Palm texture points waiting for a clear image.";if(!pts)quality=handCount>1?"Only one hand should be visible":handCount===0?"No hand detected — show one open palm":quality;if(enrolled&&!separated&&(!task||task.type==="verify")){if(handCount===0){if(absentSince===null)absentSince=performance.now();if(performance.now()-absentSince>=750){separated=true;if(task?.type==="verify"){task.lastSeq=frameSequence;task.last=performance.now();resetPose();msg("Now show your enrolled palm. Scanning automatically.");}else msg("Separate scan ready. Enter the amount and select Scan and pay.");}}else absentSince=null;}$("tracking").textContent=latest?"21/21 landmarks • palm quality ready":pts?"21/21 landmarks • "+quality:handCount>1?"Only one hand should be visible":handCount===1?quality:"No hand detected — show one open palm.";updatePlacement(pts,!!latest);checkCaptureTimeout();await collect();refresh();}catch(e){if(id===run){stop();msg("Tracking error: "+e.message);}}finally{busy=false;}}
 if(id===run&&stream)requestAnimationFrame(v=>loop(v,id));}
 async function completePayment(n,demo,matched){
  if((!demo&&!matched)||authBusy||!username||!enrolled||!Number.isSafeInteger(n)||n<100||n>balance){scanPhase="Payment blocked";$("receipt").textContent="Invalid virtual amount. Balance unchanged.";return;}
  authBusy=true;const prevBalance=balance,prevTx=tx,prevHistory=historyRecords.slice();balance-=n;tx++;historyRecords.unshift({id:"DEMO-"+tx,toId:target?.id,name:target?.name||$("recipient").value.trim(),category:$("category").value,date:Date.now(),n,demo,matched});scanPhase=demo?"Prototype payment — saving":"Match accepted — saving payment";$("receipt").textContent="Saving one virtual payment…";refresh();
- try{await saveAccount();drawHistory();savedNotice(n,demo);scanPhase=demo?"Payment successful":"Payment successful";if(demo){liveResult("prototype-paid","Payment Successful","Scan Verified — Prototype");$("prototypePaidAmount").textContent=money(n);$("prototypeBalance").textContent=money(balance);$("prototypeReceipt").hidden=false;$("paymentSuccessIcon").hidden=false;}else liveResult("match","Match accepted — virtual payment completed","The requested virtual amount was deducted once.");$("receipt").textContent=(demo?"Virtual payment: ":"")+money(n)+($("recipient").value.trim()?" to "+$("recipient").value.trim():"")+" deducted automatically. Virtual balance: "+money(balance)+". Start a new scan for another payment.";msg(demo?"Prototype payment completed. Virtual credits only · No identity verification claimed.":"Experimental match accepted. Virtual payment completed.");}
+ try{await saveAccount();drawHistory();receiptScreen();scanPhase=demo?"Payment successful":"Payment successful";if(demo){liveResult("prototype-paid","Payment Successful","Scan Verified — Prototype");$("prototypePaidAmount").textContent=money(n);$("prototypeBalance").textContent=money(balance);$("prototypeReceipt").hidden=false;$("paymentSuccessIcon").hidden=false;}else liveResult("match","Match accepted — virtual payment completed","The requested virtual amount was deducted once.");$("receipt").textContent=(demo?"Virtual payment: ":"")+money(n)+($("recipient").value.trim()?" to "+$("recipient").value.trim():"")+" deducted automatically. Virtual balance: "+money(balance)+". Start a new scan for another payment.";msg(demo?"Prototype payment completed. Virtual credits only · No identity verification claimed.":"Experimental match accepted. Virtual payment completed.");}
  catch(e){balance=prevBalance;tx=prevTx;historyRecords=prevHistory;drawHistory();scanPhase="Payment not confirmed";liveResult("reject","Payment not confirmed","The virtual transaction could not be saved. Balance restored on screen.");$("receipt").textContent="Payment could not be confirmed. Balance restored on screen; sign in again to check saved state.";msg("Could not save the transaction.");}
  finally{authBusy=false;refresh();}
 }
-$("amount").addEventListener("input",refresh);
+$("amount").addEventListener("input",()=>{$("amountError").textContent="";refresh()});
 function checkCaptureTimeout(){if(!task||starting||performance.now()-task.start<=35000)return;const count=task.samples.length,target=task.target||MIN_FRAMES;if(task.type==="verify"){requireSeparateScan();$("receipt").textContent="Incomplete scan — no payment. Balance unchanged.";liveResult("waiting","Incomplete camera scan",quality+". No virtual amount deducted.");}task=null;scanPhase="Incomplete scan — retry";msg("Only "+count+"/"+target+" usable frames captured. "+quality+". Retry with steady lighting and keep the palm in view.");}
+// Screens share the existing scanner and wallet so navigation never copies the account state.
+let screen="login",resume="home";
+const steps=["directory","amount","review","scan","done"];
+const titles={directory:"Choose a recipient",amount:"Enter amount",review:"Review payment",scan:"Scan your palm",done:"Virtual payment complete",setup:"Palm enrollment",profile:"Profile",activity:"History",insights:"Insights"};
+$("reviewPage").append($("verify"));
+$("cameraStage").before($("scanSummary"));
+$("placementGuide").after($("receipt"),$("message"));
+$("cameraStage").before($("continueSetup"));
+$("directory").append($("labelOnly"));
+$("home").prepend($("journey"));
+function displayScreen(next){
+ if(screen!==next&&(stream||starting||task))stop();
+ screen=next;
+ document.body.dataset.screen=next;
+ const index=steps.indexOf(next);
+ $("journey").hidden=["home","login"].includes(next);
+ $("screenTitle").textContent=titles[next]||"";
+ $("stepText").textContent=index<0?"":'Step '+(index+1)+' of 5';
+ $("routeProgress").hidden=index<0;
+ $("routeProgress").value=index+1;
+ $("previous").hidden=next==="done";
+ $("reviewPage").hidden=next!=="review";
+ $("donePage").hidden=next!=="done";
+ $("scanSummary").hidden=next!=="scan";
+ $("receipt").hidden=next!=="scan";
+ $("dock").hidden=!["home","profile","activity","insights"].includes(next);
+ if(next==="setup")resetLiveResult();
+ if(next==="amount")$("amountError").textContent="";
+ if(next==="done")$("paidToast").hidden=true;
+ syncFlow();
+ window.scrollTo(0,0);
+ if(!$("journey").hidden)$("screenTitle").focus({preventScroll:true});
+}
+function syncFlow(){
+ $("continueSetup").hidden=screen!=="setup"||!enrolled||authBusy;
+ $("continueSetup").textContent=resume==="amount"?"Continue to amount":"Continue to Home";
+ $("previous").disabled=$("leave").disabled=$("continueSetup").disabled=authBusy;
+ $("finishPay").disabled=$("seeHistory").disabled=authBusy;
+ $("retryReview").hidden=screen!=="scan"||!!task||authBusy||starting;
+}
+function route(next){
+ if(authBusy||!username)return;
+ if(next==="amount"&&!enrolled){resume="amount";next="setup"}
+ if(next==="home"){
+  resume="home";selectPerson(null);$("amount").value="";$("category").value="Personal";refresh();
+ }
+ displayScreen(next);
+}
+function go(id){
+ if(id==="cameraStage"&&screen==="scan")return;
+ if(id==="cameraStage"){resume="home";route("setup");return}
+ route(({recipient:"amount",start:"amount",accountPanel:"profile"})[id]||id);
+}
+for(const link of $("dock").querySelectorAll("a")){
+ link.onclick=e=>{e.preventDefault();go(link.hash.slice(1))};
+}
+document.querySelector(".brand").onclick=e=>{if(username){e.preventDefault();route("home")}};
+$("leave").onclick=$("finishPay").onclick=()=>route("home");
+$("seeHistory").onclick=()=>{route("home");route("activity")};
+$("previous").onclick=()=>route(({review:"amount",amount:"directory",scan:"review",setup:resume==="amount"?"directory":"home"})[screen]||"home");
+$("continueSetup").onclick=()=>route(resume);
+$("retryReview").onclick=()=>route("review");
+$("labelOnly").onclick=()=>{selectPerson(null);route("amount")};
+$("nextAmount").onclick=()=>{
+ const n=readAmount();
+ if(n===null){$("amountError").textContent="Enter at least ₹1, within your balance, with up to two decimal places.";$("amount").focus();return}
+ if(!target&&/^(?:[+0-9 ()-]{7,}|pp-?\d+)$/i.test($("recipient").value.trim())){
+  $("lookup").value=$("recipient").value.trim();$("recipient").value="";showContacts();route("directory");return;
+ }
+ const to=target?target.name+" · "+target.id:($("recipient").value.trim()||"Personal spending")+" (label only)";
+ $("reviewSum").textContent=money(n);
+ $("reviewWho").textContent=to;
+ $("reviewType").textContent=$("category").value;
+ $("reviewMode").textContent=chosenDemo()?"Simulated verification":"Experimental palm match";
+ $("reviewLeft").textContent=masked?"Hidden":money(balance-n);
+ $("reviewHint").textContent="Scan & Pay opens the camera. "+(chosenDemo()?"A completed scan deducts virtual credits without verifying identity.":"Only an accepted match deducts virtual credits.");
+ $("scanSummary").textContent=money(n)+" · "+to+" · "+$("reviewMode").textContent;
+ refresh();route("review");
+};
+const payFromReview=$("verify").onclick;
+$("verify").onclick=async()=>{
+ if(screen!=="review"||authBusy||task||starting||!enrolled||readAmount()===null)return;
+ resetLiveResult();$("receipt").textContent="Preparing your payment scan…";
+ route("scan");await payFromReview();syncFlow();
+};
+function receiptScreen(){
+ const entry=historyRecords[0];
+ $("paidSum").textContent=money(entry.n);
+ $("paidTo").textContent=entry.toId?"To "+entry.name+" · "+entry.toId:entry.name||"Personal spending";
+ $("paidInfo").textContent=entry.id+" · Virtual credits · "+(entry.demo?"Simulated verification":"Experimental palm match");
+ displayScreen("done");
+}
+
+displayScreen("login");
 setInterval(()=>{checkCaptureTimeout();refresh();},500);draw(null,640,480);updatePlacement(null,false);refresh();
