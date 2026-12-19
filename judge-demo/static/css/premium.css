@@ -1,0 +1,59 @@
+:root[data-theme=dark]{--panel:#111517;--bg:#07090a;--line:#283033;--text:#f4f8f8;--muted:#a1b0b0;--accent:#64efd0}
+body .topbar{background:var(--bg)}
+main,.topinner{max-width:1160px}
+.topright .textlink,.account-main>.eyebrow{display:none}
+body .panel,dialog{background:var(--panel);border:1px solid var(--line);box-shadow:none;border-radius:22px;color:var(--text)}
+html[data-theme] body button.secondary,html[data-theme] body input,html[data-theme] body select{background:var(--bg);border-color:var(--line);color:var(--text)}
+html[data-theme] body button:not(.secondary):not(.reveal):not(.danger-button){background:#62f1ca;color:#042d25;box-shadow:none;border:0}
+html[data-theme] body .account:not([data-signed-in=true]){grid-template-columns:1.12fr 1fr;padding:0;gap:0}
+.hero{grid-row:1;grid-column:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:90px 15px 60px;background:radial-gradient(ellipse at 50% 35%,#17635777,transparent 63%),repeating-radial-gradient(ellipse at 23% -36%,transparent 0 12px,#54ffd00e 13px,transparent 14px),#081512;color:white;align-self:stretch}
+.plastic,.cash{position:relative;isolation:isolate;overflow:hidden;color:#052d2c;background:linear-gradient(115deg,#abffe0,#55e5c4 52%,#66c8e2);border-radius:21px}
+.plastic:before,.cash:before{content:"";position:absolute;inset:-80%;background:repeating-radial-gradient(ellipse at 73% 26%,transparent 0 5px,#ecfffd80 6px,transparent 7px);transform:rotate(35deg);z-index:-1}
+.plastic{width:min(80%,342px);aspect-ratio:1.65;transform:rotate(-10deg);box-shadow:0 32px 46px #0008,inset 0 1px 2px white;text-align:left;padding:5%;font-size:22px;letter-spacing:-1px}
+.plastic span{float:right;font:11px monospace;letter-spacing:2px}
+.plastic b{position:absolute;bottom:12%;left:8%;font:15px monospace}
+.plastic svg{position:absolute;width:53%;right:-3%;top:8%;filter:brightness(.25);opacity:.72}
+.hero h1{margin:68px 0 8px;font-size:clamp(30px,3.5vw,47px);letter-spacing:-.055em;line-height:1.1}
+.hero em{font-style:normal;color:#6cf8d2}
+.hero p{font-size:14px;color:#bcceca;margin:0}
+.account:not([data-signed-in=true]) .account-main{padding:50px 11%;max-width:none}
+.account:not([data-signed-in=true]) h2{font-size:30px}
+#authForm input{min-height:50px}
+.account-buttons{display:grid;grid-template-columns:1fr;gap:3px}
+#accountStatus{font-size:13px;color:var(--muted);background:transparent;border:0;padding:0}
+.account[data-signed-in=true] .hero{display:none}
+.overview,.filters{display:grid;grid-template-columns:1fr 1.2fr;gap:18px;margin-bottom:18px}
+.cash{padding:23px 28px;font-weight:600}
+.cash strong{display:block;font-size:38px;letter-spacing:-1.8px;margin:7px 0}
+html[data-theme] body #mask{background:transparent;color:inherit;border:1px solid #125b5244;border-radius:24px;min-height:30px;width:auto;padding:3px 12px;margin:0 0 0 8px}
+.actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+html[data-theme] body .actions button{display:flex;flex-direction:column;background:none;border:0;padding:0;gap:7px;font-weight:550}
+.actions i{font:26px/54px system-ui;width:54px;border-radius:18px;background:#68efd329;color:var(--accent)}
+.actions button:nth-child(2) i{background:#ede6ff;color:#6343b1}
+.actions button:nth-child(3) i{background:#ffeac9;color:#904a05}
+.actions button:nth-child(4) i{background:#d6ecff;color:#165082}
+.people{margin-bottom:18px}
+#recent{display:flex;flex-wrap:wrap;gap:8px}
+#recent button{width:auto;border-radius:30px;overflow-wrap:anywhere;max-width:100%}
+dialog{width:min(90vw,420px);padding:26px}
+dialog::backdrop{background:#000a;backdrop-filter:blur(6px)}
+.close{float:right;width:40px;margin:0;font-size:22px;padding:0}
+.activity{margin-top:18px}
+.filters{grid-template-columns:2fr 1fr;margin:16px 0 6px}
+.history li{display:flex;justify-content:space-between;gap:12px;font-size:15px;color:var(--text)}
+.history small{display:block;font-size:12px;color:var(--muted)}
+.history strong{white-space:nowrap}
+@media(max-width:800px){
+html[data-theme] body .account:not([data-signed-in=true]),.overview{grid-template-columns:1fr}
+.hero{padding:32px 10px 23px}
+.plastic{width:170px;padding:10px;font-size:14px;border-radius:12px}
+.plastic b,.plastic span{font-size:8px}
+.hero h1{margin:24px 0 0}
+.hero p,#themeLabel{display:none}
+.account:not([data-signed-in=true]) .account-main{padding:24px}
+.account:not([data-signed-in=true]) h2{font-size:24px}
+.topright{gap:8px}
+.filters{grid-template-columns:1fr;gap:8px}
+.actions i{width:46px;line-height:46px}
+.shortcuts{padding:14px}
+}
