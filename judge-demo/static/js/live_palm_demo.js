@@ -28,9 +28,80 @@ async function saveAccount(){
  const rec={v:1,salt:accountRecord.salt,iv:b64(iv),data:b64(sealed)};
  const serialized=JSON.stringify(rec);localStorage.setItem(storeKey(username),serialized);if(localStorage.getItem(storeKey(username))!==serialized)throw Error("Browser storage read-back failed");accountRecord=rec;
 }
+function records(){
+ return historyRecords.map(entry=>{
+  if(typeof entry!=="string")return entry;
+  const [id,,amount,kind=""]=entry.split(" • ");
+  return {id,n:Math.round(Number((amount||"").replace(/[^0-9.]/g,""))*100),demo:/prototype|demo/i.test(kind)};
+ });
+}
+function periodRows(period){
+ const now=new Date(),month=now.getFullYear()*12+now.getMonth();
+ return records().filter(r=>{
+  if(period==="all")return true;
+  const d=new Date(r.date);
+  return d.getFullYear()*12+d.getMonth()===month-(period==="last"?1:0);
+ });
+}
+const sumRows=rows=>rows.reduce((sum,r)=>sum+r.n,0);
+function breakdown(rows){
+ const groups=new Map();
+ for(const r of rows){
+  const key=r.category||"Uncategorised";
+  groups.set(key,(groups.get(key)||0)+r.n);
+ }
+ return [...groups].sort((a,b)=>b[1]-a[1]);
+}
+function chart(){
+ const rows=periodRows($("period").value),total=sumRows(rows);
+ $("chartTotal").textContent=money(total)+" spent · "+rows.length+" virtual payment"+(rows.length===1?"":"s");
+ $("bars").replaceChildren();
+ for(const [label,n] of breakdown(rows)){
+  const line=document.createElement("div"),meter=document.createElement("progress"),amount=document.createElement("b");
+  line.textContent=label;amount.textContent=money(n);
+  meter.max=total;meter.value=n;meter.setAttribute("aria-label",label+" share of spending");
+  line.append(amount,meter);$("bars").append(line);
+ }
+ $("chartNote").textContent=rows.length?"":"No payments in this period.";
+ if($("period").value!=="all"&&historyRecords.some(r=>!r.date))$("chartNote").textContent+=" Undated payments appear in All time.";
+}
+$("period").onchange=chart;
+function respond(input){
+ const q=input.trim().toLowerCase();
+ if(/scan|palm|camera|enroll/.test(q))return enrolled?"Choose Pay, enter the amount, then tap Scan & Pay and show your enrolled palm.":"Tap Scan and start the camera. Hold one open palm steady in the guide to enrol.";
+ if(/balance|credit/.test(q))return masked?"Your balance is hidden. Tap Show on Home to reveal it.":"Your virtual balance is "+money(balance)+".";
+ const period=/last month|previous month/.test(q)?"last":/this month|current month/.test(q)?"current":"all";
+ if(/today|yesterday|week|year/.test(q))return "Choose this month, last month or all time.";
+ const rows=periodRows(period),when={last:"Last month",current:"This month",all:"All time"}[period];
+ const group=["Food","Travel","Shopping","Personal","Bills"].find(c=>q.includes(c.toLowerCase()));
+ if(group)return when+" · "+group+" spending is "+money(sumRows(rows.filter(r=>r.category===group)))+".";
+ if(/last payment|latest|recent/.test(q))return rows.length?"Latest virtual payment was "+money(rows[0].n)+(rows[0].name?" to "+rows[0].name:"")+" ("+rows[0].id+").":"No payments found.";
+ if(/top|largest|most|category/.test(q)){
+  const first=breakdown(rows)[0];
+  return first?when+" · "+first[0]+" leads with "+money(first[1])+".":"No spending in this period.";
+ }
+ if(/spend|spent|total|month|payment/.test(q))return when+" · "+money(sumRows(rows))+" across "+rows.length+" virtual payments.";
+ return "Try asking about your balance, a spending category, last payment or palm scan.";
+}
+$("askPalm").onclick=()=>{
+ $("answer").textContent="What would you like to check?";
+ $("prompt").value="";$("helper").showModal();
+};
+$("question").onsubmit=e=>{e.preventDefault();$("answer").textContent=respond($("prompt").value)};
+for(const btn of document.querySelectorAll(".suggest button"))btn.onclick=()=>{
+ $("prompt").value=btn.textContent;$("answer").textContent=respond(btn.textContent);
+};
+let toastTimer;
+function savedNotice(n,demo){
+ const toast=$("paidToast");
+ toast.textContent="✓  "+money(n)+" virtual payment saved · "+(demo?"Simulated verification":"Experimental match");
+ toast.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.hidden=true,4000);
+}
 let masked=false;
 const go=id=>$(id).scrollIntoView({block:"center"});
 function wallet(){
+ const greeting=username?"Hello, "+username:"";
+ if($("hello").textContent!==greeting)$("hello").textContent=greeting;
  $("home").hidden=$("activity").hidden=!username;
  $("total").textContent=$("balance").textContent=masked?"₹ ••••••":money(balance);
  $("owner").textContent=username?"@"+username:"";
@@ -65,10 +136,8 @@ function drawHistory(){
  const recent=$("recent"),list=$("history"),seen=new Set(),query=$("search").value.trim().toLowerCase();
  recent.replaceChildren();list.replaceChildren();
  let sum=0;
- for(const entry of historyRecords){
-  const old=typeof entry==="string";
-  const [id,,amount,kind=""]=old?entry.split(" • "):[];
-  const row=old?{id,n:Math.round(Number((amount||"").replace(/[^0-9.]/g,""))*100),demo:/prototype|demo/i.test(kind)}:entry;
+ chart();
+ for(const row of records()){
   const name=row.name||"Virtual payment";
   if(row.name&&!seen.has(name)&&seen.size<6){
    seen.add(name);
@@ -157,6 +226,7 @@ async function authenticate(create){
 $("register").onclick=()=>authenticate(true);$("login").onclick=()=>authenticate(false);
 $("password").addEventListener("keydown",e=>{if(e.key==="Enter")authenticate(false);});
 function logout(){
+ $("paidToast").hidden=true;$("answer").textContent=$("prompt").value="";$("period").value="current";
  $("recipient").value=$("search").value=$("filter").value="";
  $("category").selectedIndex=0;$("amount").value="100";$("bill").value="600";$("count").value="3";
 $("matchDetails").textContent="";resetLiveResult();stop();scanCount=0;scanPhase="Log in to begin";storageMessage="";username=null;accountKey=null;accountRecord=null;accountId=null;enrolled=null;enrolledEngine=null;historyRecords=[];balance=100000;tx=0;authMessage="Signed out. Log in again to use your saved sample.";$("password").value="";drawHistory();msg("Sign in to continue.");refresh();}
@@ -573,7 +643,7 @@ if(id===run&&stream)requestAnimationFrame(v=>loop(v,id));}
 async function completePayment(n,demo,matched){
  if((!demo&&!matched)||authBusy||!username||!enrolled||!Number.isSafeInteger(n)||n<100||n>balance){scanPhase="Payment blocked";$("receipt").textContent="Invalid virtual amount. Balance unchanged.";return;}
  authBusy=true;const prevBalance=balance,prevTx=tx,prevHistory=historyRecords.slice();balance-=n;tx++;historyRecords.unshift({id:"DEMO-"+tx,name:$("recipient").value.trim(),category:$("category").value,date:Date.now(),n,demo,matched});scanPhase=demo?"Prototype payment — saving":"Match accepted — saving payment";$("receipt").textContent="Saving one virtual payment…";refresh();
- try{await saveAccount();drawHistory();scanPhase=demo?"Payment successful":"Payment successful";if(demo){liveResult("prototype-paid","Payment Successful","Scan Verified — Prototype");$("prototypePaidAmount").textContent=money(n);$("prototypeBalance").textContent=money(balance);$("prototypeReceipt").hidden=false;$("paymentSuccessIcon").hidden=false;}else liveResult("match","Match accepted — virtual payment completed","The requested virtual amount was deducted once.");$("receipt").textContent=(demo?"Virtual payment: ":"")+money(n)+($("recipient").value.trim()?" to "+$("recipient").value.trim():"")+" deducted automatically. Virtual balance: "+money(balance)+". Start a new scan for another payment.";msg(demo?"Prototype payment completed. Virtual credits only · No identity verification claimed.":"Experimental match accepted. Virtual payment completed.");}
+ try{await saveAccount();drawHistory();savedNotice(n,demo);scanPhase=demo?"Payment successful":"Payment successful";if(demo){liveResult("prototype-paid","Payment Successful","Scan Verified — Prototype");$("prototypePaidAmount").textContent=money(n);$("prototypeBalance").textContent=money(balance);$("prototypeReceipt").hidden=false;$("paymentSuccessIcon").hidden=false;}else liveResult("match","Match accepted — virtual payment completed","The requested virtual amount was deducted once.");$("receipt").textContent=(demo?"Virtual payment: ":"")+money(n)+($("recipient").value.trim()?" to "+$("recipient").value.trim():"")+" deducted automatically. Virtual balance: "+money(balance)+". Start a new scan for another payment.";msg(demo?"Prototype payment completed. Virtual credits only · No identity verification claimed.":"Experimental match accepted. Virtual payment completed.");}
  catch(e){balance=prevBalance;tx=prevTx;historyRecords=prevHistory;drawHistory();scanPhase="Payment not confirmed";liveResult("reject","Payment not confirmed","The virtual transaction could not be saved. Balance restored on screen.");$("receipt").textContent="Payment could not be confirmed. Balance restored on screen; sign in again to check saved state.";msg("Could not save the transaction.");}
  finally{authBusy=false;refresh();}
 }

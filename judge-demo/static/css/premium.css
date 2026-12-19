@@ -57,3 +57,37 @@ html[data-theme] body .account:not([data-signed-in=true]),.overview{grid-templat
 .actions i{width:46px;line-height:46px}
 .shortcuts{padding:14px}
 }
+.greeting{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
+.greeting h2{margin:0;overflow-wrap:anywhere;font-size:clamp(20px,3vw,28px);letter-spacing:-.04em}
+.greeting button,.greeting select{width:auto;flex:none;margin:0;border-radius:24px}
+#insights{margin-bottom:18px}
+#chartTotal{margin:4px 0 8px;font-weight:600}
+#chartNote{color:var(--muted)}
+#bars{display:grid;grid-template-columns:1fr 1fr;gap:12px 28px;font-size:14px}
+#bars b{float:right}
+#bars progress{display:block;width:100%;height:9px;margin:6px 0;accent-color:var(--accent);border:none;background:var(--line);border-radius:12px;overflow:hidden}
+#bars progress::-webkit-progress-bar{background:var(--line)}
+#bars progress::-webkit-progress-value{background:var(--accent);border-radius:12px}
+#dock{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:50;background:var(--panel);border:1px solid var(--line);border-radius:26px;width:min(94vw,500px);box-shadow:0 8px 44px #0005;display:grid;grid-template-columns:repeat(5,1fr);padding:7px 3px}
+#dock a{display:flex;flex-direction:column;align-items:center;justify-content:end;color:var(--muted);font-size:12px;font-weight:600;gap:3px}
+#dock a:hover,#dock a:focus{color:var(--accent)}
+#dock span{font:24px/28px system-ui}
+#dock #floatScan span{margin-top:-25px;background:#62f1ca;color:#06332c;width:54px;text-align:center;line-height:54px;border-radius:50%;box-shadow:0 0 0 6px var(--panel)}
+#home:not([hidden])~footer{margin-bottom:125px}
+#home,#activity,#accountPanel,#cameraStage,#insights{scroll-margin-top:18px}
+.suggest{display:flex;gap:6px;flex-wrap:wrap}
+.suggest button{width:auto;margin:0;border-radius:24px;min-height:36px;padding:7px 12px}
+#answer{background:var(--bg);padding:16px;border-radius:14px;overflow-wrap:anywhere}
+#paidToast{position:fixed;z-index:60;top:16px;left:50%;transform:translateX(-50%);background:#92ffda;color:#06261c;font-weight:700;border-radius:16px;padding:16px 22px;width:min(92vw,430px);text-align:center;box-shadow:0 16px 44px #0005}
+@media(prefers-reduced-motion:no-preference){
+ #paidToast:not([hidden]){animation:paid .48s ease-out}
+ @keyframes paid{0%{opacity:0;transform:translate(-50%,-20px) scale(.9)}70%{transform:translateX(-50%) scale(1.04)}100%{opacity:1;transform:translateX(-50%)}}
+}
+@media(max-width:640px){
+ #bars{grid-template-columns:1fr}
+ #insights{padding:16px}
+ #period{font-size:13px;max-width:48%}
+ #dock a{font-size:11px}
+ #home:not([hidden])~footer{margin-bottom:calc(125px + env(safe-area-inset-bottom))}
+ body:has(input:focus) #dock{display:none}
+}
