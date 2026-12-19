@@ -121,9 +121,8 @@ body:is([data-screen=amount],[data-screen=setup],[data-screen=scan],[data-screen
 body #workspace{grid-template-columns:minmax(0,1fr)}
 .flowBar{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .flowBar button{margin:0;width:auto;min-height:40px}
-#stepText{font-size:13px;color:var(--muted)}
+#leave{margin-left:auto}
 #screenTitle{margin:16px 0;font-size:clamp(25px,4vw,34px);line-height:1.2;letter-spacing:-.045em;outline:none}
-#routeProgress{height:5px}
 #home .overview{grid-template-columns:1fr}
 #home .cash{min-height:185px;display:flex;flex-direction:column;justify-content:center}
 #home .cash strong{font-size:42px}

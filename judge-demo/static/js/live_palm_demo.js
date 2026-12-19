@@ -711,7 +711,6 @@ $("amount").addEventListener("input",()=>{$("amountError").textContent="";refres
 function checkCaptureTimeout(){if(!task||starting||performance.now()-task.start<=35000)return;const count=task.samples.length,target=task.target||MIN_FRAMES;if(task.type==="verify"){requireSeparateScan();$("receipt").textContent="Incomplete scan — no payment. Balance unchanged.";liveResult("waiting","Incomplete camera scan",quality+". No virtual amount deducted.");}task=null;scanPhase="Incomplete scan — retry";msg("Only "+count+"/"+target+" usable frames captured. "+quality+". Retry with steady lighting and keep the palm in view.");}
 // Screens share the existing scanner and wallet so navigation never copies the account state.
 let screen="login",resume="home";
-const steps=["directory","amount","review","scan","done"];
 const titles={directory:"Choose a recipient",amount:"Enter amount",review:"Review payment",scan:"Scan your palm",done:"Virtual payment complete",setup:"Palm enrollment",profile:"Profile",activity:"History",insights:"Insights"};
 $("reviewPage").append($("verify"));
 $("cameraStage").before($("scanSummary"));
@@ -723,12 +722,8 @@ function displayScreen(next){
  if(screen!==next&&(stream||starting||task))stop();
  screen=next;
  document.body.dataset.screen=next;
- const index=steps.indexOf(next);
  $("journey").hidden=["home","login"].includes(next);
  $("screenTitle").textContent=titles[next]||"";
- $("stepText").textContent=index<0?"":'Step '+(index+1)+' of 5';
- $("routeProgress").hidden=index<0;
- $("routeProgress").value=index+1;
  $("previous").hidden=next==="done";
  $("reviewPage").hidden=next!=="review";
  $("donePage").hidden=next!=="done";
