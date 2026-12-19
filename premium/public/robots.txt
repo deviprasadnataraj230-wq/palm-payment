@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://palmpay-premium-gy7m.onrender.com/sitemap.xml
